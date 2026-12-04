@@ -322,7 +322,7 @@ private final class QLinkReloadedServerProbe: @unchecked Sendable {
 
     private func start() async -> QLinkReloadedServerCheckResult {
         await withCheckedContinuation { continuation in
-            queue.async {
+            queue.async { [self] in
                 self.continuation = continuation
                 self.connection.stateUpdateHandler = { [weak self] state in
                     guard let probe = self else {

@@ -62,7 +62,7 @@ On push it:
 
 1. builds `ghcr.io/barryw/macvice-website:build-<pipeline-number>` (and
    `:latest`) with Kaniko from `website/Containerfile`
-2. ensures the `macvice` namespace + `ghcr-secret` exist, then `kubectl apply -k deploy`
+2. checks the pre-created `macvice` namespace and `ghcr-secret`, then `kubectl apply -k deploy`
 3. updates the deployment to the build tag and waits for rollout
 4. purges the Cloudflare cache for the zone
 
@@ -77,8 +77,9 @@ The Woodpecker Kubernetes backend must have:
 - the `cloudflare_api_token` + `cloudflare_zone_id` secrets for the cache purge
 - a `default/ghcr-secret` pull secret that can be copied into `macvice`
 
-The pipeline creates the `macvice` namespace if absent; cluster RBAC and the
-pull secret are bootstrap tasks, not part of the app deploy.
+The namespace, pull secret, and scoped CI permissions are bootstrap tasks. Apply
+`deploy/ci-rbac.yaml` as a cluster admin after creating the namespace; the
+pipeline service account cannot grant itself permissions.
 
 > The former hand-maintained `.woodpecker/website.yaml` (which also ran the
 > `validate-static` / `validate-k8s` / `wait-for-release` steps and watched
