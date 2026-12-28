@@ -286,8 +286,8 @@ final class VSIDSession: ObservableObject {
             "0",
             "-soundoutput",
             "0",
-            // SID_ENGINE_RESID. ReSID-FP (engine 8) does not exist in released
-            // VICE — it is a post-3.10.0 trunk feature.
+            // SID_ENGINE_RESID, not the VICE 3.11 default (reSIDfp): the
+            // per-voice sample tap behind the visualizer only exists in ReSID.
             "-sidengine",
             "1",
             "-soundvolume",

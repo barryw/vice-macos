@@ -304,7 +304,7 @@ static uint64_t audio_samples_sequence = 0;
 static uint64_t sid_voice_samples_sequence = 0;
 #define VICEMAC_AUDIO_VISUALIZER_FPS 30U
 #define VICEMAC_SID_VOICE_VISUALIZER_FPS 20U
-#define VICEMAC_SID_VOICE_VISUALIZER_MAX_CHIPS 8U
+#define VICEMAC_SID_VOICE_VISUALIZER_MAX_CHIPS 10U /* SOUND_SIDS_MAX */
 static uint32_t audio_samples_pending_frames = 0;
 static uint32_t sid_voice_samples_pending_frames[VICEMAC_SID_VOICE_VISUALIZER_MAX_CHIPS];
 static pthread_mutex_t input_queue_mutex = PTHREAD_MUTEX_INITIALIZER;
