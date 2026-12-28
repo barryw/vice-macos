@@ -234,10 +234,18 @@ static resource_ram_t *lookup(const char *name)
 
     DBG(("lookup name:'%s'", name ? name : "<empty/null>"));
 
-    if (name == NULL) {
+    if (name == NULL || *name == 0) {
         return NULL;
     }
+
+    /* when trying to look up a resource when the resource system was not yet
+       initialized fail early instead of crashing :) */
+    if (resources == NULL || hashTable == NULL) {
+        return NULL;
+    }
+
     hashkey = resources_calc_hash_key(name);
+
     res = (hashTable[hashkey] >= 0) ? resources + hashTable[hashkey] : NULL;
     while (res != NULL) {
         if (util_strcasecmp(res->name, name) == 0) {
@@ -1267,12 +1275,15 @@ static int check_resource_file_version(const char *fname)
 
         if (util_get_line(buf, 1024, f) < 0) {
             err = 1;
-        } if (*buf == 0) {
+        } else if (*buf == 0) {
             err = 1;
         } else {
             char *tag = strtok(buf, "=");
-            if (strcmp(tag, "ConfigVersion") == 0) {
+            if (tag != NULL && strcmp(tag, "ConfigVersion") == 0) {
                 tag = strtok(NULL, "=");
+                if (tag == NULL) {
+                    tag = "";
+                }
                 if (strcmp(tag, VERSION) != 0) {
                     log_warning(LOG_DEFAULT, "Config file version mismatch (is '%s', expected '%s').",
                                 tag, VERSION);

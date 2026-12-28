@@ -371,7 +371,7 @@ static uint8_t pia_get_pa(mc6821_state *ctx)
 {
     uint8_t byte;
 
-    drive_cpu_execute_all(maincpu_clk);
+    drive_catch_up_hook(maincpu_clk);
 
     byte = (parallel_bus & ~ctx->ddrA) | (ctx->dataA & ctx->ddrA);
 
@@ -389,7 +389,7 @@ static uint8_t pia_get_pb(mc6821_state *ctx)
 {
     uint8_t byte;
 
-    drive_cpu_execute_all(maincpu_clk);
+    drive_catch_up_hook(maincpu_clk);
 
     byte = 0xf8;
     if (parallel_ndac) {
@@ -528,6 +528,7 @@ void ieeeflash64_passthrough_changed(export_t *ex)
     cart_port_config_changed_slot0();
 }
 
+#if USE_MMU_TRANSLATE
 int ieeeflash64_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limit)
 {
     if (addr >= 0xe000) {
@@ -540,6 +541,7 @@ int ieeeflash64_mmu_translate(unsigned int addr, uint8_t **base, int *start, int
         return CART_READ_THROUGH;
     }
 }
+#endif
 
 void ieeeflash64_config_init(export_t *ex)
 {

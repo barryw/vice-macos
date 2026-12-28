@@ -113,7 +113,8 @@ static void io_source_msg_detach_all(uint16_t addr, int amount, io_source_list_t
     DBG(("IO: check %d sources for addr %04x\n", amount, addr));
     while (current) {
         /* DBG(("IO: check '%s'\n", current->device->name)); */
-        if (current->device->io_source_valid &&
+        if (current->device->read != NULL &&
+            current->device->io_source_valid &&
             addr >= current->device->start_address &&
             addr <= current->device->end_address &&
             current->device->io_source_prio == IO_PRIO_NORMAL) {
@@ -180,7 +181,8 @@ static void io_source_msg_detach_last(uint16_t addr, int amount, io_source_list_
     DBG(("IO: check %d sources for addr %04x\n", real_amount, addr));
     while (current) {
         /* DBG(("IO: check '%s'\n", current->device->name)); */
-        if (current->device->io_source_valid &&
+        if (current->device->read != NULL &&
+            current->device->io_source_valid &&
             addr >= current->device->start_address &&
             addr <= current->device->end_address &&
             current->device->io_source_prio == IO_PRIO_NORMAL) {
@@ -251,7 +253,8 @@ static void io_source_log_collisions(uint16_t addr, int amount, io_source_list_t
     DBG(("IO: check %d sources for addr %04x\n", amount, addr));
     while (current) {
         /* DBG(("IO: check '%s'\n", current->device->name)); */
-        if (current->device->io_source_valid &&
+        if (current->device->read != NULL &&
+            current->device->io_source_valid &&
             addr >= current->device->start_address &&
             addr <= current->device->end_address &&
             current->device->io_source_prio == IO_PRIO_NORMAL) {
@@ -292,6 +295,7 @@ static inline uint8_t io_read(io_source_list_t *list, uint16_t addr)
 {
     io_source_list_t *current = list->next;
     int io_source_counter = 0;
+    int io_source_answered = 0;
     int io_source_valid = 0;
     uint8_t realval = 0;
     uint8_t retval = 0;
@@ -307,6 +311,10 @@ static inline uint8_t io_read(io_source_list_t *list, uint16_t addr)
                     if (current->device->io_source_prio == IO_PRIO_HIGH) {
                         return retval;
                     }
+                    /* all normal prio devices that answered take part in a collision */
+                    if (current->device->io_source_prio != IO_PRIO_LOW) {
+                        io_source_answered++;
+                    }
                     if (io_source_valid == 0) {
                         /* on first valid read, initialize intermediate values */
                         firstval = realval = retval;
@@ -316,6 +324,11 @@ static inline uint8_t io_read(io_source_list_t *list, uint16_t addr)
                             io_source_counter++;
                         }
                         io_source_valid = 1;
+                    } else if ((io_source_counter == 0) && (current->device->io_source_prio != IO_PRIO_LOW)) {
+                        /* first normal prio read after only low prio reads, it overrides them */
+                        firstval = realval = retval;
+                        lowest_order = current->device->order;
+                        io_source_counter++;
                     } else {
                         /* ignore low prio reads when a real value is present already */
                         if (current->device->io_source_prio == IO_PRIO_LOW) {
@@ -347,19 +360,19 @@ static inline uint8_t io_read(io_source_list_t *list, uint16_t addr)
     if (io_source_valid == 0) {
         return read_unused(addr);
     }
-    /* only one valid I/O source was read, return value */
-    if (io_source_valid == 1) {
+    /* only one I/O source returned a (non conflicting) valid value, return it */
+    if (io_source_counter <= 1) {
         return firstval;
     }
     /* more than one I/O source was read, handle collision */
     if (io_source_collision_handling == IO_COLLISION_METHOD_DETACH_ALL) {
-        io_source_msg_detach_all(addr, io_source_counter, list);
+        io_source_msg_detach_all(addr, io_source_answered, list);
         return read_unused(addr);
     } else if (io_source_collision_handling == IO_COLLISION_METHOD_DETACH_LAST) {
-        io_source_msg_detach_last(addr, io_source_counter, list, lowest_order);
+        io_source_msg_detach_last(addr, io_source_answered, list, lowest_order);
         return realval;
     } else if (io_source_collision_handling == IO_COLLISION_METHOD_AND_WIRES) {
-        io_source_log_collisions(addr, io_source_counter, list);
+        io_source_log_collisions(addr, io_source_answered, list);
         return realval;
     }
     return read_unused(addr);

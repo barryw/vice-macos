@@ -389,6 +389,7 @@ void crtc_update_window(void)
 
     crtc_update_renderer();
 
+    /* NOTE: changing any of the sizes here may affect cbm2ui/petui_set_menu_params() */
     raster_set_geometry(&crtc.raster, /*  */
                         crtc.screen_width, /* canvas_width */
                         crtc.screen_height, // - 2 * CRTC_SCREEN_BORDERHEIGHT, /* canvas_height */
@@ -442,6 +443,7 @@ void crtc_set_chargen_addr(uint8_t *chargen, int cmask)
 
 void crtc_set_screen_options(int num_cols, int rasterlines)
 {
+    /* NOTE: changing any of the sizes here may affect cbm2ui/petui_set_menu_params() */
     crtc.screen_width = (num_cols + CRTC_EXTRA_COLS) * 8 + 2 * CRTC_SCREEN_BORDERWIDTH;
     crtc.screen_height = rasterlines + CRTC_EXTRA_RASTERLINES + 2 * CRTC_SCREEN_BORDERHEIGHT;
     crtc.framelines = rasterlines;

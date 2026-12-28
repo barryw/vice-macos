@@ -36,6 +36,7 @@
 #include "autostart.h"
 #include "cmdline.h"
 #include "debug.h"
+#include "drive.h"
 #include "interrupt.h"
 #include "log.h"
 #include "machine.h"
@@ -66,6 +67,7 @@ log_t maincpu_log = LOG_DEFAULT;
 
 /* ------------------------------------------------------------------------- */
 
+#if USE_MMU_TRANSLATE
 /* Implement the hack to make opcode fetches faster.  */
 #define JUMP(addr)                            \
     do {                                      \
@@ -75,7 +77,12 @@ log_t maincpu_log = LOG_DEFAULT;
             bank_bank = reg_pbr;              \
         }                                     \
     } while (0)
-
+#else
+#define JUMP(addr)                            \
+    do {                                      \
+        reg_pc = (unsigned int)(addr);        \
+    } while (0)
+#endif
 /* ------------------------------------------------------------------------- */
 
 /* FIXME: implementation of cpu-history and memmap is missing (see mainc64cpu.c) */
@@ -88,6 +95,11 @@ log_t maincpu_log = LOG_DEFAULT;
 #ifndef LOAD
 #define LOAD(addr) \
     (*_mem_read_tab_ptr[(addr) >> 8])((uint16_t)(addr))
+#endif
+
+#ifndef LOAD_OPCODE
+#define LOAD_OPCODE(addr) \
+    (*_mem_read_tab_ptr_opcode[(addr) >> 8])((uint16_t)(addr))
 #endif
 
 /* Those may be overridden by the machine stuff.  Probably we want them in
@@ -264,6 +276,7 @@ void maincpu_reset(void)
 unsigned int reg_pc;
 #endif
 
+#if USE_MMU_TRANSLATE
 static bool bank_base_ready = false;
 static uint8_t *bank_base = NULL;
 static int bank_start = 0;
@@ -276,9 +289,11 @@ void maincpu_resync_limits(void)
         mem_mmu_translate(reg_pc | (bank_bank << 16), &bank_base, &bank_start, &bank_limit);
     }
 }
+#endif
 
 void maincpu_mainloop(void)
 {
+#define ORIGIN_MEMSPACE (e_comp_space)
     /* Notice that using a struct for these would make it a lot slower (at
        least, on gcc 2.7.2.x).  */
  union regs {
@@ -310,13 +325,14 @@ void maincpu_mainloop(void)
     unsigned int reg_pc;
 #endif
 
+#if USE_MMU_TRANSLATE
     /*
      * Enable maincpu_resync_limits functionality .. in the old code
      * this is where the local stack var had its address copied to
      * the global.
      */
     bank_base_ready = true;
-
+#endif
     reg_c = 0;
 
     machine_trigger_reset(MACHINE_RESET_MODE_RESET_CPU);
@@ -380,6 +396,8 @@ void maincpu_mainloop(void)
 #include "65816core.c"
 
         maincpu_int_status->num_dma_per_opcode = 0;
+
+        drive_cycle_hook();
 
         if (maincpu_clk_limit && (maincpu_clk > maincpu_clk_limit)) {
             log_error(LOG_DEFAULT, "cycle limit reached.");
@@ -450,9 +468,30 @@ unsigned int maincpu_get_sp(void) {
 
 /* ------------------------------------------------------------------------- */
 
-static char snap_module_name[] = "MAIN6565802CPU";
+/* MAIN65816CPU 1.2 snapshot module format:
+
+   type  | name                 | description
+   ------------------------------------------
+   CLOCK | main clock           |
+   UBYTE | a                    |
+   UBYTE | b                    |
+   WORD  | x                    |
+   WORD  | y                    |
+   WORD  | sp                   |
+   WORD  | dpr                  |
+   UBYTE | pbr                  |
+   UBYTE | dbr                  |
+   UBYTE | emul                 |
+   WORD  | pc                   |
+   UBYTE | status               |
+   DWORD | last_opcode_info     |
+
+   Note: renamed "MAIN6565802CPU" to "MAIN65816CPU" in 1.3
+*/
+
+static char snap_module_name[] = "MAIN65816CPU";
 #define SNAP_MAJOR 1
-#define SNAP_MINOR 2
+#define SNAP_MINOR 3
 
 int maincpu_snapshot_write_module(snapshot_t *s)
 {

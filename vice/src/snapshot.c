@@ -271,7 +271,7 @@ static int snapshot_read_dword(FILE *f, uint32_t *dw_return)
         return -1;
     }
 
-    *dw_return = lo | (hi << 16);
+    *dw_return = lo | ((uint32_t)hi << 16);
     return 0;
 }
 
@@ -678,6 +678,12 @@ snapshot_module_t *snapshot_module_create(snapshot_t *s, const char *name, uint8
 {
     snapshot_module_t *m;
 
+    if (strlen(name) > SNAPSHOT_MODULE_NAME_LEN) {
+        snapshot_error = SNAPSHOT_ILLEGAL_STRING_LENGTH_ERROR;
+        DBG(("snapshot_module_create error: name '%s' is too long", name));
+        return NULL;
+    }
+
     current_module = (char *)name;
 
     m = lib_malloc(sizeof(snapshot_module_t));
@@ -709,6 +715,12 @@ snapshot_module_t *snapshot_module_open(snapshot_t *s, const char *name, uint8_t
     char n[SNAPSHOT_MODULE_NAME_LEN];
     unsigned int name_len = (unsigned int)strlen(name);
 
+    if (name_len > SNAPSHOT_MODULE_NAME_LEN) {
+        snapshot_error = SNAPSHOT_MODULE_NOT_FOUND_ERROR;
+        DBG(("snapshot_module_open error: name '%s' is too long", name));
+        return NULL;
+    }
+
     current_module = (char *)name;
 
     if (fseek(s->file, s->first_module_offset, SEEK_SET) < 0) {
@@ -733,6 +745,12 @@ snapshot_module_t *snapshot_module_open(snapshot_t *s, const char *name, uint8_t
             || snapshot_read_byte(s->file, major_version_return) < 0
             || snapshot_read_byte(s->file, minor_version_return) < 0
             || snapshot_read_dword(s->file, &m->size)) {
+            snapshot_error = SNAPSHOT_MODULE_HEADER_READ_ERROR;
+            goto fail;
+        }
+
+        /* reject modules that claim to be smaller than the required header */
+        if (m->size < SNAPSHOT_MODULE_NAME_LEN + 1 + 1 + 4) {
             snapshot_error = SNAPSHOT_MODULE_HEADER_READ_ERROR;
             goto fail;
         }
@@ -794,6 +812,33 @@ int snapshot_module_close(snapshot_module_t *m)
     lib_free(m);
     DBG(("snapshot_module_close ok"));
     return 0;
+}
+
+/* Get the number of bytes that can still be read from a module */
+uint32_t snapshot_module_get_remaining(snapshot_module_t *m)
+{
+    long pos;
+    long end;
+    long file_end;
+
+    /* check remaining bytes in file */
+    pos = ftell(m->file);
+    if (pos < 0 || fseek(m->file, 0, SEEK_END) < 0) {
+        return 0;
+    }
+    file_end = ftell(m->file);
+    if (fseek(m->file, pos, SEEK_SET) < 0) {
+        return 0;
+    }
+
+    end = m->offset + (long)m->size;
+
+    /* m->size comes from the snapshot, so clamp instead of trusting blindly */
+    if (file_end < end) {
+        end = file_end;
+    }
+
+    return (end > pos) ? (uint32_t)(end - pos) : 0;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -861,6 +906,42 @@ fail:
     fclose(f);
     archdep_remove(filename);
     return NULL;
+}
+
+int snapshot_probe(const char *filename)
+{
+    char magic[SNAPSHOT_MAGIC_LEN];
+    uint8_t minor_version_return;
+    uint8_t major_version_return;
+    int res = 0;
+    FILE *f;
+
+    f = zfile_fopen(filename, MODE_READ);
+    if (f == NULL) {
+        return 0;
+    }
+
+    /* Magic string.  */
+    if (snapshot_read_byte_array(f, (uint8_t *)magic, SNAPSHOT_MAGIC_LEN) < 0
+        || memcmp(magic, snapshot_magic_string, SNAPSHOT_MAGIC_LEN) != 0) {
+        goto fail;
+    }
+
+    /* Version number.  */
+    if (snapshot_read_byte(f, &major_version_return) < 0
+        || snapshot_read_byte(f, &minor_version_return) < 0) {
+        goto fail;
+    }
+
+    /* Machine.  */
+    if (snapshot_read_byte_array(f, (uint8_t *)read_name, SNAPSHOT_MACHINE_NAME_LEN) < 0) {
+        goto fail;
+    }
+
+    res = 1;
+fail:
+    fclose(f);
+    return res;
 }
 
 /* informal only, used by the error message created below */

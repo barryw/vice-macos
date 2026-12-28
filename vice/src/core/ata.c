@@ -89,6 +89,7 @@ struct ata_drive_s {
     int locked;
     int wcache;
     int lookahead;
+    int eightbit;
     ata_drive_type_t type;
     int busy; /* bits: spinup, seek, reset */
     int pos;
@@ -197,6 +198,7 @@ static void drive_diag(ata_drive_t *drv)
     drv->legacy = 0;
     drv->bufp = drv->sector_size;
     drv->cmd = 0x08;
+    drv->eightbit = 0;
 }
 
 static void ata_set_command_block(ata_drive_t *drv)
@@ -532,13 +534,13 @@ static void ata_standby_alarm_handler(CLOCK offset, void *data)
 ata_drive_t *ata_init(int drive)
 {
     char *name;
-    ata_drive_t *drv = lib_malloc(sizeof(ata_drive_t));
+    ata_drive_t *drv = lib_calloc(1, sizeof(ata_drive_t));
 
     drv->myname = lib_msprintf("ATA%d", drive);
     drv->log = log_open(drv->myname);
     drv->file = NULL;
     drv->filename = NULL;
-    drv->buffer = lib_malloc(2048);
+    drv->buffer = lib_calloc(1, 2048);
     drv->slave = drive & 1;
     drv->cycles_1s = (CLOCK)1000000;
     ata_poweron(drv, ATA_DRIVE_NONE);
@@ -810,6 +812,13 @@ static void ata_execute_command(ata_drive_t *drv, uint8_t value)
             return;
         case 0xef:
             switch (drv->features) {
+                case 0x01:
+                    debug((drv->log, "SET 8BIT"));
+                    if (drv->type == ATA_DRIVE_CF)
+                        drv->eightbit = 1;
+                    else
+                        drv->error = ATA_ABRT;
+                    return;
                 case 0x02:
                     debug((drv->log, "SET ENABLE WRITE CACHE"));
                     drv->wcache = 1;
@@ -826,6 +835,12 @@ static void ata_execute_command(ata_drive_t *drv, uint8_t value)
                 case 0x55:
                     debug((drv->log, "SET DISABLE LOOK-AHEAD"));
                     drv->lookahead = 0;
+                    return;
+                case 0x81:
+                    if (drv->type == ATA_DRIVE_CF)
+                        drv->eightbit = 0;
+                    else
+                        drv->error = ATA_ABRT;
                     return;
                 case 0x82:
                     debug((drv->log, "SET DISABLE WRITE CACHE"));
@@ -1074,8 +1089,12 @@ uint16_t ata_register_read(ata_drive_t *drv, uint16_t addr, uint16_t bus)
                 case 0xec:
                 case 0xe4:
                 case 0xa1:
-                    res = drv->buffer[drv->bufp] | (drv->buffer[drv->bufp | 1] << 8);
-                    drv->bufp += 2;
+                    if (drv->eightbit)
+                        res = drv->buffer[drv->bufp++];
+                    else {
+                        res = drv->buffer[drv->bufp] | (drv->buffer[drv->bufp | 1] << 8);
+                        drv->bufp += 2;
+                    }
                     if (drv->bufp >= drv->sector_size) {
                         drv->sector_count_internal--;
                         if (!drv->sector_count_internal) {
@@ -1179,9 +1198,13 @@ void ata_register_store(ata_drive_t *drv, uint16_t addr, uint16_t value)
                 case 0x2a:
                 case 0xe8:
                 case 0xa0:
-                    drv->buffer[drv->bufp] = value & 0xff;
-                    drv->buffer[drv->bufp | 1] = value >> 8;
-                    drv->bufp += 2;
+                    if (drv->eightbit)
+                        drv->buffer[drv->bufp++] = value & 0xff;
+                    else {
+                        drv->buffer[drv->bufp] = value & 0xff;
+                        drv->buffer[drv->bufp | 1] = value >> 8;
+                        drv->bufp += 2;
+                    }
                     if (drv->bufp >= drv->sector_size) {
                         switch (drv->cmd) {
                             case 0x2a:
@@ -1369,6 +1392,44 @@ int ata_register_dump(ata_drive_t *drv)
  * checksum to check if there was any modification meanwhile.
  */
 
+/* ATA 0.7 snapshot module format:
+
+   type   | name                    | description
+   ----------------------------------------------
+   STRING | filename                |
+   DWORD  | type                    |
+   WORD   | geometry.cylinders      |
+   BYTE   | geometry.heads          |
+   BYTE   | geometry.sectors        |
+   DWORD  | geometry.size           |
+   BYTE   | error                   |
+   BYTE   | features                |
+   BYTE   | sector_count            |
+   BYTE   | sector_count_internal   |
+   BYTE   | sector                  |
+   WORD   | cylinder                |
+   BYTE   | head,dev<<4,lba<<6,legacy   |
+   BYTE   | control                 |
+   BYTE   | cmd                     |
+   BYTE   | power                   |
+   ARRAY  | packet                  | sizeof(packet)
+   WORD   | bufp                    |
+   ARRAY  | buffer                  | sector_size
+   WORD   | cylinders               |
+   BYTE   | heads                   |
+   BYTE   | sectors                 |
+   DWORD  | pos                     |
+   DWORD  | pos / sector_size       |
+   BYTE   | wcache                  |
+   BYTE   | lookahead               |
+   BYTE   | busy                    |
+   CLOCK  | spindle_clk             |
+   CLOCK  | head_clk                |
+   CLOCK  | standby_clk             |
+   DWORD  | standby                 |
+   DWORD  | standby_max             |
+*/
+
 #define CART_DUMP_VER_MAJOR   0
 #define CART_DUMP_VER_MINOR   7
 
@@ -1386,13 +1447,14 @@ int ata_snapshot_write_module(ata_drive_t *drv, snapshot_t *s)
         return -1;
     }
 
-    if (drv->busy & 1) {
+    /* the alarms are not necessarily pending (pending_idx < 0) */
+    if ((drv->busy & 1) && drv->spindle_alarm->pending_idx >= 0) {
         spindle_clk = drv->spindle_alarm->context->pending_alarms[drv->spindle_alarm->pending_idx].clk;
     }
-    if (drv->busy & 2) {
+    if ((drv->busy & 2) && drv->head_alarm->pending_idx >= 0) {
         head_clk = drv->head_alarm->context->pending_alarms[drv->head_alarm->pending_idx].clk;
     }
-    if (drv->standby) {
+    if (drv->standby && drv->standby_alarm->pending_idx >= 0) {
         standby_clk = drv->standby_alarm->context->pending_alarms[drv->standby_alarm->pending_idx].clk;
     }
     if (drv->file) {
@@ -1479,7 +1541,7 @@ int ata_snapshot_read_module(ata_drive_t *drv, snapshot_t *s)
         drv->type = ATA_DRIVE_NONE;
     }
     SMR_W_INT(m, &drv->geometry.cylinders);
-    if (drv->geometry.cylinders < 1 || drv->geometry.cylinders > 16) {
+    if (drv->geometry.cylinders < 1 || drv->geometry.cylinders > 65535) {
         drv->geometry.cylinders = 1;
     }
     SMR_B_INT(m, &drv->geometry.heads);
@@ -1487,7 +1549,7 @@ int ata_snapshot_read_module(ata_drive_t *drv, snapshot_t *s)
         drv->geometry.heads = 1;
     }
     SMR_B_INT(m, &drv->geometry.sectors);
-    if (drv->geometry.sectors < 1 || drv->geometry.sectors > 16) {
+    if (drv->geometry.sectors < 1 || drv->geometry.sectors > 63) {
         drv->geometry.sectors = 1;
     }
     SMR_DW_INT(m, &drv->geometry.size);
@@ -1550,17 +1612,17 @@ int ata_snapshot_read_module(ata_drive_t *drv, snapshot_t *s)
     SMR_DW_INT(m, &drv->standby);
     SMR_DW_INT(m, &drv->standby_max);
     drv->busy &= 0x03;
-    if (drv->busy & 1) {
+    if ((drv->busy & 1) && spindle_clk != CLOCK_MAX) {
         alarm_set(drv->spindle_alarm, spindle_clk);
     } else {
         alarm_unset(drv->spindle_alarm);
     }
-    if (drv->busy & 2) {
+    if ((drv->busy & 2) && head_clk != CLOCK_MAX) {
         alarm_set(drv->head_alarm, head_clk);
     } else {
         alarm_unset(drv->head_alarm);
     }
-    if (drv->standby) {
+    if (drv->standby && standby_clk != CLOCK_MAX) {
         alarm_set(drv->standby_alarm, standby_clk);
     } else {
         alarm_unset(drv->standby_alarm);

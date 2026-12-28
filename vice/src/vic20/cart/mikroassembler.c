@@ -263,6 +263,14 @@ void mikroassembler_detach(void)
 
 /* ------------------------------------------------------------------------- */
 
+/* MIKROASSEMBLER snapshot module format:
+
+   type  | name             | description
+   --------------------------------------
+   ARRAY | cart_ram         | 0x400 * 3 bytes of RAM data
+   ARRAY | cart_rom         | 0x400 * 8 bytes of ROM data
+*/
+
 #define VIC20CART_DUMP_VER_MAJOR   1
 #define VIC20CART_DUMP_VER_MINOR   0
 #define SNAP_MODULE_NAME  "MIKROASSEMBLER"
@@ -321,6 +329,10 @@ int mikroassembler_snapshot_read_module(snapshot_t *s)
     }
 
     snapshot_module_close(m);
+
+    if (export_add(&export_res) < 0) {
+        return -1;
+    }
 
     mem_cart_blocks = VIC_CART_RAM123 | VIC_CART_BLK3 | VIC_CART_BLK5;
     mem_initialize_memory();

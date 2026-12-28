@@ -53,6 +53,7 @@
 #define VTE_TERMINAL(x) NOVTE_TERMINAL(x)
 #define VteTerminal NoVteTerminal
 
+#include <pango/pangocairo.h>
 #include <dirent.h>
 #include <ctype.h>
 #include <unistd.h>
@@ -64,6 +65,7 @@
 #include "charset.h"
 #include "console.h"
 #include "debug_gtk3.h"
+#include "kbd.h"
 #include "machine.h"
 #include "monitor.h"
 #include "mainlock.h"
@@ -100,11 +102,18 @@ static gboolean uimon_window_resume_impl(gpointer user_data);
  * Again, guess work. Someone, not me, should have documented this.
  */
 static struct console_private_s {
+    /* Widgets belong to the GTK thread, no lock needed for access. */
+    GtkWidget *window;
+    GtkWidget *term;
+    GtkIMContext *im;   /**< input method: text made from several key presses */
+
+    /* This lock protects all members below - both UI and VICE threads access. */
     pthread_mutex_t lock;
 
-    GtkWidget *window;  /**< windows */
-    GtkWidget *term;    /**< could be a VTE instance? */
+    unsigned int columns;
+    unsigned int rows;
     char *input_buffer;
+    guint input_generation; /**< invalidates pending clipboard replies on close */
     char *output_buffer;
     size_t output_buffer_allocated_size;
     size_t output_buffer_used_size;
@@ -168,6 +177,11 @@ void uimon_write_to_terminal(struct console_private_s *t,
 {
     size_t output_buffer_required_size;
     bool write_scheduled = false;
+
+    /* early exit when length is 0 (the following code does not handle it) */
+    if (length == 0) {
+        return;
+    }
 
     pthread_mutex_lock(&fixed.lock);
 
@@ -235,7 +249,7 @@ int uimon_out(const char *buffer)
 int uimon_petscii_out(const char *buffer, int len)
 {
     unsigned char *utf = NULL;
-    uint8_t b;
+    uint8_t b[2] = { 0 , 0};
     int n = 0;
     uint8_t c;
 
@@ -283,12 +297,12 @@ int uimon_petscii_out(const char *buffer, int len)
                 if (c == 0) {
                     /* 0 is a petscii control code, which we display as inverted @ */
                     c = '@';
-                    b = c;
-                    utf = vice_gtk3_petscii_to_utf8(&b, true, true);
+                    b[0] = c;
+                    utf = vice_gtk3_petscii_to_utf8(b, true, true);
                     uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
                 } else {
-                    b = c;
-                    utf = vice_gtk3_petscii_to_utf8(&b, false, true);
+                    b[0] = c;
+                    utf = vice_gtk3_petscii_to_utf8(b, false, true);
                     uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
                 }
             }
@@ -296,24 +310,24 @@ int uimon_petscii_out(const char *buffer, int len)
             if (c == 0) {
                 /* 0 is a petscii control code, which we display as inverted @ */
                 c = '@';
-                b = c;
-                utf = vice_gtk3_petscii_to_utf8_petme(&b, true, true);
+                b[0] = c;
+                utf = vice_gtk3_petscii_to_utf8_petme(b, true, true);
                 uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
             } else {
-                b = c;
-                utf = vice_gtk3_petscii_to_utf8_petme(&b, false, true);
+                b[0] = c;
+                utf = vice_gtk3_petscii_to_utf8_petme(b, false, true);
                 uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
             }
         } else if (font_type == FONT_TYPE_PETME64) {
             if (c == 0) {
                 /* 0 is a petscii control code, which we display as inverted @ */
                 c = '@';
-                b = c;
-                utf = vice_gtk3_petscii_to_utf8_petme64(&b, true, true);
+                b[0] = c;
+                utf = vice_gtk3_petscii_to_utf8_petme64(b, true, true);
                 uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
             } else {
-                b = c;
-                utf = vice_gtk3_petscii_to_utf8_petme64(&b, false, true);
+                b[0] = c;
+                utf = vice_gtk3_petscii_to_utf8_petme64(b, false, true);
                 uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
             }
         }
@@ -333,7 +347,7 @@ int uimon_petscii_out(const char *buffer, int len)
 int uimon_petscii_upper_out(const char *buffer, int len)
 {
     unsigned char *utf = NULL;
-    uint8_t b;
+    uint8_t b[2] = { 0 , 0};
     int n = 0;
     uint8_t c;
 
@@ -378,12 +392,12 @@ int uimon_petscii_upper_out(const char *buffer, int len)
                 if (c == 0) {
                     /* 0 is a petscii control code, which we display as inverted @ */
                     c = '@';
-                    b = c;
-                    utf = vice_gtk3_petscii_upper_to_utf8(&b, true);
+                    b[0] = c;
+                    utf = vice_gtk3_petscii_upper_to_utf8(b, true);
                     uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
                 } else {
-                    b = c;
-                    utf = vice_gtk3_petscii_upper_to_utf8(&b, false);
+                    b[0] = c;
+                    utf = vice_gtk3_petscii_upper_to_utf8(b, false);
                     uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
                 }
             }
@@ -392,12 +406,12 @@ int uimon_petscii_upper_out(const char *buffer, int len)
             if (c == 0) {
                 /* 0 is a petscii control code, which we display as inverted @ */
                 c = '@';
-                b = c;
-                utf = vice_gtk3_petscii_upper_to_utf8_petme(&b, true);
+                b[0] = c;
+                utf = vice_gtk3_petscii_upper_to_utf8_petme(b, true);
                 uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
             } else {
-                b = c;
-                utf = vice_gtk3_petscii_upper_to_utf8_petme(&b, false);
+                b[0] = c;
+                utf = vice_gtk3_petscii_upper_to_utf8_petme(b, false);
                 uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
             }
         } else if (font_type == FONT_TYPE_PETME64) {
@@ -405,12 +419,12 @@ int uimon_petscii_upper_out(const char *buffer, int len)
             if (c == 0) {
                 /* 0 is a petscii control code, which we display as inverted @ */
                 c = '@';
-                b = c;
-                utf = vice_gtk3_petscii_upper_to_utf8_petme64(&b, true);
+                b[0] = c;
+                utf = vice_gtk3_petscii_upper_to_utf8_petme64(b, true);
                 uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
             } else {
-                b = c;
-                utf = vice_gtk3_petscii_upper_to_utf8_petme64(&b, false);
+                b[0] = c;
+                utf = vice_gtk3_petscii_upper_to_utf8_petme64(b, false);
                 uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
             }
         }
@@ -432,7 +446,7 @@ int uimon_scrcode_out(const char *buffer, int len)
 {
     int n = 0;
     unsigned char *utf = NULL;
-    uint8_t b;
+    uint8_t b[2] = { 0 , 0};
     uint8_t c;
 
     if (native_monitor()) {
@@ -448,34 +462,34 @@ int uimon_scrcode_out(const char *buffer, int len)
             c = charset_p_toascii(c, CONVERT_WITH_CTRLCODES);
         } else if (font_type == FONT_TYPE_C64PRO) {
             /* regular PETSCII capable ("C64 Pro") font */
-            b = c;
+            b[0] = c;
             if (c == 0x00) {
-                b = '@';    /* Hack, this way we sneak the 0 in there */
-                utf = vice_gtk3_petscii_to_utf8(&b, c & 0x80 ? true : false, true);
+                b[0] = '@';    /* Hack, this way we sneak the 0 in there */
+                utf = vice_gtk3_petscii_to_utf8(b, c & 0x80 ? true : false, true);
             } else {
-                utf = vice_gtk3_scrcode_to_utf8(&b, c & 0x80 ? true : false, true);
+                utf = vice_gtk3_scrcode_to_utf8(b, c & 0x80 ? true : false, true);
             }
             uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
         } else if (font_type == FONT_TYPE_PETME) {
             /* FIXME: regular PETSCII capable ("PET Me") font */
             int ch = c & 0x7f;
-            b = ch;
+            b[0] = ch;
             if (ch == 0x00) {
-                b = '@';    /* Hack, this way we sneak the 0 in there */
-                utf = vice_gtk3_petscii_to_utf8_petme(&b, c & 0x80 ? true : false, true);
+                b[0] = '@';    /* Hack, this way we sneak the 0 in there */
+                utf = vice_gtk3_petscii_to_utf8_petme(b, c & 0x80 ? true : false, true);
             } else {
-                utf = vice_gtk3_scrcode_to_utf8_petme(&b, c & 0x80 ? true : false, true);
+                utf = vice_gtk3_scrcode_to_utf8_petme(b, c & 0x80 ? true : false, true);
             }
             uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
         } else if (font_type == FONT_TYPE_PETME64) {
             /* FIXME: regular PETSCII capable ("PET Me") font */
             int ch = c & 0x7f;
-            b = ch;
+            b[0] = ch;
             if (ch == 0x00) {
-                b = '@';    /* Hack, this way we sneak the 0 in there */
-                utf = vice_gtk3_petscii_to_utf8_petme64(&b, c & 0x80 ? true : false, true);
+                b[0] = '@';    /* Hack, this way we sneak the 0 in there */
+                utf = vice_gtk3_petscii_to_utf8_petme64(b, c & 0x80 ? true : false, true);
             } else {
-                utf = vice_gtk3_scrcode_to_utf8_petme64(&b, c & 0x80 ? true : false, true);
+                utf = vice_gtk3_scrcode_to_utf8_petme64(b, c & 0x80 ? true : false, true);
             }
             uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
         }
@@ -496,7 +510,7 @@ int uimon_scrcode_upper_out(const char *buffer, int len)
 {
     int n = 0;
     unsigned char *utf = NULL;
-    uint8_t b;
+    uint8_t b[2] = { 0 , 0};
     uint8_t c;
 
     if (native_monitor()) {
@@ -512,34 +526,34 @@ int uimon_scrcode_upper_out(const char *buffer, int len)
             c = charset_p_toascii(c, CONVERT_WITH_CTRLCODES);
         } else if (font_type == FONT_TYPE_C64PRO) {
             /* regular PETSCII capable ("C64 Pro") font */
-            b = c;
+            b[0] = c;
             if (c == 0x00) {
-                b = '@';    /* Hack, this way we sneak the 0 in there */
-                utf = vice_gtk3_petscii_upper_to_utf8(&b, c & 0x80 ? true : false);
+                b[0] = '@';    /* Hack, this way we sneak the 0 in there */
+                utf = vice_gtk3_petscii_upper_to_utf8(b, c & 0x80 ? true : false);
             } else {
-                utf = vice_gtk3_scrcode_upper_to_utf8(&b, c & 0x80 ? true : false);
+                utf = vice_gtk3_scrcode_upper_to_utf8(b, c & 0x80 ? true : false);
             }
             uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
         } else if (font_type == FONT_TYPE_PETME) {
             /* FIXME: regular PETSCII capable ("PET Me") font */
             int ch = c & 0x7f;
-            b = ch;
+            b[0] = ch;
             if (ch == 0x00) {
-                b = '@';    /* Hack, this way we sneak the 0 in there */
-                utf = vice_gtk3_petscii_upper_to_utf8_petme(&b, c & 0x80 ? true : false);
+                b[0] = '@';    /* Hack, this way we sneak the 0 in there */
+                utf = vice_gtk3_petscii_upper_to_utf8_petme(b, c & 0x80 ? true : false);
             } else {
-                utf = vice_gtk3_scrcode_upper_to_utf8_petme(&b, c & 0x80 ? true : false);
+                utf = vice_gtk3_scrcode_upper_to_utf8_petme(b, c & 0x80 ? true : false);
             }
             uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
         } else if (font_type == FONT_TYPE_PETME64) {
             /* FIXME: regular PETSCII capable ("PET Me") font */
             int ch = c & 0x7f;
-            b = ch;
+            b[0] = ch;
             if (ch == 0x00) {
-                b = '@';    /* Hack, this way we sneak the 0 in there */
-                utf = vice_gtk3_petscii_upper_to_utf8_petme64(&b, c & 0x80 ? true : false);
+                b[0] = '@';    /* Hack, this way we sneak the 0 in there */
+                utf = vice_gtk3_petscii_upper_to_utf8_petme64(b, c & 0x80 ? true : false);
             } else {
-                utf = vice_gtk3_scrcode_upper_to_utf8_petme64(&b, c & 0x80 ? true : false);
+                utf = vice_gtk3_scrcode_upper_to_utf8_petme64(b, c & 0x80 ? true : false);
             }
             uimon_write_to_terminal(&fixed, (const char*)&utf[0], 3);
         }
@@ -557,16 +571,26 @@ int uimon_scrcode_upper_out(const char *buffer, int len)
 
 int uimon_get_columns(struct console_private_s *t)
 {
-    if(t->term) {
-        return (int)vte_terminal_get_column_count(VTE_TERMINAL(t->term));
-    }
-    return DEFAULT_COLUMNS;
+    int columns;
+
+    pthread_mutex_lock(&t->lock);
+    columns = (int)t->columns;
+    pthread_mutex_unlock(&t->lock);
+
+    return columns;
 }
 
 static char* append_char_to_input_buffer(char *old_input_buffer, char new_char)
 {
-    char* new_input_buffer = lib_msprintf("%s%c",
-        old_input_buffer ? old_input_buffer : "",
+    char* new_input_buffer;
+
+    /* A NULL buffer means monitor input is inactive. */
+    if (old_input_buffer == NULL) {
+        return NULL;
+    }
+
+    new_input_buffer = lib_msprintf("%s%c",
+        old_input_buffer,
         new_char);
     lib_free(old_input_buffer);
     return new_input_buffer;
@@ -575,7 +599,24 @@ static char* append_char_to_input_buffer(char *old_input_buffer, char new_char)
 static char* append_string_to_input_buffer(char *old_input_buffer, GtkWidget *terminal, GdkAtom clipboard_to_use)
 {
     GtkClipboard *clipboard = gtk_widget_get_clipboard(terminal, clipboard_to_use);
-    gchar *new_string = gtk_clipboard_wait_for_text(clipboard);
+    guint input_generation = fixed.input_generation;
+    gchar *new_string;
+
+    if (old_input_buffer == NULL) {
+        return NULL;
+    }
+
+    /* GTK dispatches nested events while waiting: do not hold the monitor lock. */
+    pthread_mutex_unlock(&fixed.lock);
+    new_string = gtk_clipboard_wait_for_text(clipboard);
+    pthread_mutex_lock(&fixed.lock);
+
+    /* Input may have changed, or the monitor may have closed and reopened. */
+    old_input_buffer = fixed.input_buffer;
+    if (old_input_buffer == NULL || input_generation != fixed.input_generation) {
+        g_free(new_string);
+        return old_input_buffer;
+    }
 
     if (new_string != NULL) {
         char *new_input_buffer = lib_realloc(old_input_buffer, strlen(old_input_buffer) + strlen(new_string) + 1);
@@ -780,13 +821,59 @@ static gboolean cmd_plus_key_pressed(char **input_buffer, guint keyval, GtkWidge
             return TRUE;
         case GDK_KEY_w:
         case GDK_KEY_W:
-            on_window_delete_event(terminal, NULL, NULL);
+            on_window_delete_event(fixed.window, NULL, NULL);
             return TRUE;
     }
 }
 #endif
 
-/** \brief  Handler for the 'key-press-event' event of the the VTE terminal
+/** \brief  Handler for the 'commit' event of the input method
+ *
+ * Text the input method made from key presses that on_term_key_event()
+ * doesn't handle itself: Alt+numpad codes, AltGr combinations and keyboard
+ * remappers on Windows, compose sequences elsewhere. The monitor reads
+ * Latin-1, so other characters (e.g. the Euro sign) are dropped.
+ *
+ * \param[in]   im          input method context
+ * \param[in]   text        UTF-8 text
+ * \param[in]   user_data   extra event data (unused)
+ */
+static void on_im_commit(GtkIMContext *im, gchar *text, gpointer user_data)
+{
+    const gchar *p;
+
+    pthread_mutex_lock(&fixed.lock);
+    for (p = text; *p != '\0'; p = g_utf8_next_char(p)) {
+        gunichar c = g_utf8_get_char_validated(p, -1);
+
+        if (c == (gunichar)-1 || c == (gunichar)-2) {
+            break;
+        }
+        if (c >= 32 && c <= 255 && c != 127) {
+            fixed.input_buffer = append_char_to_input_buffer(fixed.input_buffer, (char)c);
+        }
+    }
+    pthread_mutex_unlock(&fixed.lock);
+}
+
+/** \brief  Let the input method see a key event the monitor didn't use
+ *
+ * \param[in]   event   key press or release
+ *
+ * \return  \c TRUE if the input method took it
+ */
+static gboolean im_filter_key_event(GdkEventKey *event)
+{
+    if (fixed.im == NULL) {
+        return FALSE;
+    }
+    if (gtk_widget_get_window(fixed.term) != NULL) {
+        gtk_im_context_set_client_window(fixed.im, gtk_widget_get_window(fixed.term));
+    }
+    return gtk_im_context_filter_keypress(fixed.im, event);
+}
+
+/** \brief  Handler for key press and release events of the VTE terminal
  *
  * \param[in]   widget      VTE terminal
  * \param[in]   event       event information
@@ -794,12 +881,15 @@ static gboolean cmd_plus_key_pressed(char **input_buffer, guint keyval, GtkWidge
  *
  * \return  \c TRUE to stop propagation of event, or \c FALSE to propagate further
  */
-static gboolean on_term_key_press_event(GtkWidget   *widget,
-                                        GdkEventKey *event,
-                                        gpointer     user_data)
+static gboolean on_term_key_event(GtkWidget   *widget,
+                                  GdkEventKey *event,
+                                  gpointer     user_data)
 {
     GdkModifierType state = 0;
     gboolean retval = FALSE;
+
+    /* Track held keys before a command can return focus to emulation. */
+    kbd_monitor_key_event(event);
 
     gdk_event_get_state((GdkEvent*)event, &state);
 
@@ -808,6 +898,13 @@ static gboolean on_term_key_press_event(GtkWidget   *widget,
     if (event->type == GDK_KEY_PRESS) {
         /*printf("keyval: %04x state:%04x\n", event->keyval, state);fflush(stdout);*/
 #ifdef WINDOWS_COMPILE
+        /* Alt + keypad digits is a Windows character code (e.g. Alt+126 =
+           "~"): leave the keys alone, Windows sends the character to the
+           input method when Alt is released */
+        if ((state & (GDK_CONTROL_MASK | GDK_MOD1_MASK)) == GDK_MOD1_MASK &&
+            event->keyval >= GDK_KEY_KP_Space && event->keyval <= GDK_KEY_KP_9) {
+            goto done;
+        }
         /* extra check for ALT-GR */
         if ((state & (GDK_CONTROL_MASK | GDK_MOD1_MASK)) == (GDK_CONTROL_MASK | GDK_MOD1_MASK)) {
             retval = plain_key_pressed(&fixed.input_buffer, event->keyval);
@@ -831,6 +928,11 @@ static gboolean on_term_key_press_event(GtkWidget   *widget,
 done:
     pthread_mutex_unlock(&fixed.lock);
 
+    /* anything not used above may still be text the input method makes
+       from several key presses (outside the lock: it commits right away) */
+    if (!retval) {
+        retval = im_filter_key_event(event);
+    }
     return retval;
 }
 
@@ -860,6 +962,82 @@ static gboolean on_term_button_press_event(GtkWidget *widget,
     return TRUE;
 }
 
+static void uimon_focus_main_window(void)
+{
+    GtkWidget *window;
+
+    /* There is no monitor window to return focus from. */
+    if (fixed.window == NULL) {
+        return;
+    }
+
+    /* Leave focus on another window or application alone. Check before hiding
+     * the monitor, while GTK can still tell us that it is active. */
+    if (!gtk_window_is_active(GTK_WINDOW(fixed.window))) {
+        return;
+    }
+
+    /* A modal dialog or popup must retain its input grab. */
+    if (gtk_grab_get_current() != NULL) {
+        return;
+    }
+
+    window = ui_get_main_window_by_index(ui_get_main_window_index());
+
+    /* There is no emulation window to return to. */
+    if (window == NULL) {
+        return;
+    }
+
+    /* Do not show a hidden emulation window just to restore focus. */
+    if (!gtk_widget_get_mapped(window)) {
+        return;
+    }
+
+    /* Do not present a window that is being destroyed. */
+    if (gtk_widget_in_destruction(window)) {
+        return;
+    }
+
+    gtk_window_present(GTK_WINDOW(window));
+}
+
+static gboolean uimon_restore_focus(gpointer data)
+{
+    bool inactive;
+    bool inside_monitor;
+    bool same_generation;
+
+    mainlock_obtain();
+    inside_monitor = monitor_is_inside_monitor();
+
+    pthread_mutex_lock(&fixed.lock);
+    inactive        = (fixed.input_buffer     == NULL);
+    same_generation = (fixed.input_generation == GPOINTER_TO_UINT(data));
+    pthread_mutex_unlock(&fixed.lock);
+
+    mainlock_release();
+
+    /* A new prompt is already accepting input. */
+    if (!inactive) {
+        return G_SOURCE_REMOVE;
+    }
+
+    /* Ignore requests queued for an earlier monitor session. */
+    if (!same_generation) {
+        return G_SOURCE_REMOVE;
+    }
+
+    /* The monitor may have reopened before uimon_get_in() creates its buffer. */
+    if (inside_monitor) {
+        return G_SOURCE_REMOVE;
+    }
+
+    uimon_focus_main_window();
+
+    return G_SOURCE_REMOVE;
+}
+
 /** \brief  Handler for the 'delete-event' event of monitor window
  *
  * \param[in]   window      monitor window
@@ -876,9 +1054,11 @@ static gboolean on_window_delete_event(GtkWidget *window,
 
     lib_free(fixed.input_buffer);
     fixed.input_buffer = NULL;
+    fixed.input_generation++;
 
     pthread_mutex_unlock(&fixed.lock);
 
+    uimon_focus_main_window();
     gtk_widget_hide(window);
     return TRUE;
 }
@@ -1030,9 +1210,45 @@ static void on_term_text_modified(VteTerminal *terminal,
                                  gpointer      user_data)
 {
     glong width, height;
+    bool size_changed = false;
+
     get_terminal_size_in_chars(terminal, &width, &height);
-    vte_console.console_xres = (unsigned int)width;
-    vte_console.console_yres = (unsigned int)height;
+
+    pthread_mutex_lock(&fixed.lock);
+
+    /* A width change affects both line editing and command output. */
+    if (fixed.columns != (unsigned int)width) {
+        size_changed = true;
+    }
+
+    /* A height change affects how many lines monitor commands display. */
+    if (fixed.rows != (unsigned int)height) {
+        size_changed = true;
+    }
+
+    fixed.columns = (unsigned int)width;
+    fixed.rows    = (unsigned int)height;
+    pthread_mutex_unlock(&fixed.lock);
+
+    /* Ordinary text output does not need another geometry update. */
+    if (size_changed) {
+        /* Ensure fixed.lock is not held ^^^ while attempting to obtain mainlock */
+        mainlock_obtain();
+        vte_console.console_xres = (unsigned int)width;
+        vte_console.console_yres = (unsigned int)height;
+        mainlock_release();
+    }
+}
+
+/*
+ * Track allocated dimensions even when NoVTE's accessibility-only
+ * text-modified signal is disabled.
+ */
+static void on_term_size_allocate(GtkWidget *terminal,
+                                 GtkAllocation *allocation,
+                                 gpointer user_data)
+{
+    on_term_text_modified(VTE_TERMINAL(terminal), NULL);
 }
 
 /** \brief  Handler for the 'configure-event' event of the monitor window
@@ -1077,6 +1293,7 @@ static void on_window_configure_event(GtkWidget *window,
         newheight = 1;
     }
 
+    mainlock_obtain();
     if (xpos >= 0 && ypos >= 0) {
         resources_set_int("MonitorXPos", xpos);
         resources_set_int("MonitorYPos", ypos);
@@ -1085,12 +1302,12 @@ static void on_window_configure_event(GtkWidget *window,
         resources_set_int("MonitorWidth", width);
         resources_set_int("MonitorHeight", height);
     }
+    mainlock_release();
 
     vte_terminal_set_size(VTE_TERMINAL(fixed.term), newwidth, newheight);
     /* printf("on_window_configure_event %lix%li\n", newwidth, newheight); */
     /* update the console size */
-    vte_console.console_xres = (unsigned int)newwidth;
-    vte_console.console_yres = (unsigned int)newheight;
+    on_term_text_modified(VTE_TERMINAL(fixed.term), NULL);
 }
 
 /** \brief  Create an icon by loading it from the vice.gresource file
@@ -1128,6 +1345,26 @@ static PangoFontDescription* getfontdesc(const char *name)
     return desc;
 }
 
+static bool font_family_exists(const PangoFontDescription *desc)
+{
+    PangoFontMap *fontmap;
+    PangoFontFamily *family;
+    const char *family_name;
+
+    family_name = pango_font_description_get_family(desc);
+    if (family_name == NULL) {
+        return false;
+    }
+
+    fontmap = pango_cairo_font_map_get_default();
+    if (fontmap == NULL) {
+        return false;
+    }
+
+    family = pango_font_map_get_family(fontmap, family_name);
+    return family != NULL;
+}
+
 bool uimon_set_font(void)
 {
     const PangoFontDescription *desc_tmp;
@@ -1140,14 +1377,18 @@ bool uimon_set_font(void)
     const char *fg;
     GdkRGBA color;
 
+    mainlock_obtain();
+
     font_type = FONT_TYPE_ASCII;
 
     if (resources_get_string("MonitorFont", &monitor_font) < 0) {
+        mainlock_release();
         log_error(monui_log, "Failed to read 'MonitorFont' resource.");
         return false;
     }
 
     if (fixed.term == NULL) {
+        mainlock_release();
         log_error(monui_log, "No monitor instance found.");
         return false;
     }
@@ -1158,12 +1399,21 @@ bool uimon_set_font(void)
 
     /* try to set monitor font */
     desc = getfontdesc(monitor_font);
+    if (desc != NULL && !font_family_exists(desc)) {
+        pango_font_description_free(desc);
+        desc = NULL;
+    }
     if (desc == NULL) {
         /* fall back */
 
         /* if we didn't try to set the default C64 font, try it now */
         if (!strcmp("C64 Pro", monitor_font)) {
             desc = getfontdesc("C64 Pro Mono Regular 9");
+        }
+
+        if (desc != NULL && !font_family_exists(desc)) {
+            pango_font_description_free(desc);
+            desc = NULL;
         }
 
         if (desc == NULL) {
@@ -1178,14 +1428,17 @@ bool uimon_set_font(void)
 
     desc_tmp = vte_terminal_get_font(VTE_TERMINAL(fixed.term));
     using_font = pango_font_description_to_string(desc_tmp);
-    if(!strncasecmp("c64 pro", using_font, 7)) {
+    /* pango_font_description_from_string() never fails for unknown font names,
+     * it just returns a description that Pango/VTE will silently substitute.
+     * Verify the family actually exists before enabling PETSCII. */
+    if(!strncasecmp("c64 pro", using_font, 7) && font_family_exists(desc_tmp)) {
         log_message(monui_log, "'C64 Pro*' font found, enabling PETSCII output.");
         font_type = FONT_TYPE_C64PRO;
-    } else if(!strncasecmp("pet me 64", using_font, 9) ||
-              !strncasecmp("pet me 128", using_font, 10)) {
+    } else if((!strncasecmp("pet me 64", using_font, 9) ||
+               !strncasecmp("pet me 128", using_font, 10)) && font_family_exists(desc_tmp)) {
         log_message(monui_log, "'PET Me 64/128*' font found, enabling PETSCII output.");
         font_type = FONT_TYPE_PETME64;
-    } else if(!strncasecmp("pet me", using_font, 6)) {
+    } else if(!strncasecmp("pet me", using_font, 6) && font_family_exists(desc_tmp)) {
         log_message(monui_log, "'PET Me*' font found, enabling PETSCII output.");
         font_type = FONT_TYPE_PETME;
     }
@@ -1193,6 +1446,7 @@ bool uimon_set_font(void)
     printfontinfo(desc_tmp, using_font);
 
     if (resources_set_string("MonitorFont", using_font) < 0) {
+        mainlock_release();
         log_error(monui_log, "Failed to set 'MonitorFont' resource.");
         return false;
     }
@@ -1225,6 +1479,7 @@ bool uimon_set_font(void)
     box = g_list_first(widgets);
 
     gtk_widget_set_size_request(GTK_WIDGET(box->data), -1 , -1);
+    mainlock_release();
     return true;
 }
 
@@ -1309,7 +1564,7 @@ static gboolean uimon_window_open_impl(gpointer user_data)
     int height = 0;
     int width = 0;
 
-    pthread_mutex_lock(&fixed.lock);
+    mainlock_obtain();
 
     resources_get_int("MonitorScrollbackLines", &sblines);
 
@@ -1340,6 +1595,17 @@ static gboolean uimon_window_open_impl(gpointer user_data)
         }
 
         fixed.term = vte_terminal_new();
+
+        /* our own input method: on Windows only the "ime" one passes on the
+           text Windows makes from several key presses (Alt+numpad codes,
+           AltGr combinations, keyboard remappers) - GTK otherwise picks it
+           only for East Asian keyboard layouts */
+        fixed.im = gtk_im_multicontext_new();
+#ifdef WINDOWS_COMPILE
+        gtk_im_multicontext_set_context_id(GTK_IM_MULTICONTEXT(fixed.im), "ime");
+#endif
+        g_signal_connect_unlocked(G_OBJECT(fixed.im), "commit",
+                                  G_CALLBACK(on_im_commit), NULL);
         vte_terminal_set_scrollback_lines (VTE_TERMINAL(fixed.term), sblines);
         vte_terminal_set_scroll_on_output (VTE_TERMINAL(fixed.term), TRUE);
 
@@ -1380,14 +1646,20 @@ static gboolean uimon_window_open_impl(gpointer user_data)
         gtk_box_pack_end(GTK_BOX(horizontal_container), scrollbar,
                 FALSE, FALSE, 0);
 
-        g_signal_connect(G_OBJECT(fixed.window),
-                        "delete-event",
-                        G_CALLBACK(on_window_delete_event),
-                        NULL);
+        g_signal_connect_unlocked(G_OBJECT(fixed.window),
+                                  "delete-event",
+                                  G_CALLBACK(on_window_delete_event),
+                                  NULL);
 
         g_signal_connect_unlocked(G_OBJECT(fixed.term),
                                   "key-press-event",
-                                  G_CALLBACK(on_term_key_press_event),
+                                  G_CALLBACK(on_term_key_event),
+                                  NULL);
+
+        /* Releases may arrive before focus returns to the emulation window. */
+        g_signal_connect_unlocked(G_OBJECT(fixed.term),
+                                  "key-release-event",
+                                  G_CALLBACK(on_term_key_event),
                                   NULL);
 
         g_signal_connect_unlocked(G_OBJECT(fixed.term),
@@ -1400,12 +1672,17 @@ static gboolean uimon_window_open_impl(gpointer user_data)
                                   G_CALLBACK(on_term_text_modified),
                                   NULL);
 
+        /* Run after NoVTE updates its dimensions */
+        g_signal_connect_after(   G_OBJECT(fixed.term),
+                                  "size-allocate",
+                                  G_CALLBACK(on_term_size_allocate),
+                                  NULL);
+
         g_signal_connect_unlocked(G_OBJECT(fixed.term),
                                   "scroll-event",
                                   G_CALLBACK(on_term_scrolled),
                                   NULL);
 
-        /* can this actually be connected unlocked, we're setting resources here? */
         g_signal_connect_unlocked(G_OBJECT(fixed.window),
                                   "configure-event",
                                   G_CALLBACK(on_window_configure_event),
@@ -1419,14 +1696,13 @@ static gboolean uimon_window_open_impl(gpointer user_data)
         vte_terminal_set_scrollback_lines (VTE_TERMINAL(fixed.term), sblines);
     }
 
-    pthread_mutex_unlock(&fixed.lock);
-
     if (display_now) {
         uimon_window_resume_impl(NULL);
     }
 
     /* Ensure any queued monitor output is displayed */
     gdk_threads_add_timeout(0, write_to_terminal, NULL);
+    mainlock_release();
     return FALSE;
 }
 
@@ -1471,6 +1747,7 @@ static gboolean uimon_window_suspend_impl(gpointer user_data)
         /* do need to keep the monitor window open? */
         resources_get_int("KeepMonitorOpen", &keep_open);
         if (!keep_open) {
+            uimon_focus_main_window();
             gtk_widget_hide(fixed.window);
         } else {
             /* move monitor window behind the emu window */
@@ -1490,6 +1767,7 @@ static gboolean uimon_window_close_impl(gpointer user_data)
     /* only close window if there is one: this avoids a GTK_CRITICAL warning
      * when using a remote monitor */
     if (fixed.window != NULL) {
+        uimon_focus_main_window();
         gtk_widget_hide(fixed.window);
     }
 
@@ -1548,10 +1826,37 @@ void uimon_window_close(void)
 
 void uimon_notify_change(void)
 {
+    int mem;
+
     if (native_monitor()) {
         uimonfb_notify_change();
         return;
     }
+
+    /* Keep queued input while the monitor is still processing commands. */
+    if (monitor_is_inside_monitor()) {
+        return;
+    }
+
+    /* Step/next/return temporarily leave the monitor: keep their queued input. */
+    for (mem = FIRST_SPACE; mem <= LAST_SPACE; mem++) {
+        if (monitor_mask[mem] & MI_STEP) {
+            return;
+        }
+    }
+
+    /* Execution is resuming. Discard input and reject pending clipboard replies.
+     * NULL also prevents new input until uimon_get_in() opens the next prompt. */
+    pthread_mutex_lock(&fixed.lock);
+    if (fixed.input_buffer != NULL) {
+        lib_free(fixed.input_buffer);
+        fixed.input_buffer = NULL;
+        fixed.input_generation++;
+        /* Hide the cursor while the monitor is not accepting input. */
+        uimon_write_to_terminal(&fixed, "\033[?25l", 6);
+        gdk_threads_add_idle(uimon_restore_focus, GUINT_TO_POINTER(fixed.input_generation));
+    }
+    pthread_mutex_unlock(&fixed.lock);
 }
 
 void uimon_set_interface(struct monitor_interface_s **interf, int i)
@@ -1688,6 +1993,8 @@ char *uimon_get_in(char **ppchCommandLine, const char *prompt)
     pthread_mutex_lock(&fixed.lock);
     if (!fixed.input_buffer) {
         fixed.input_buffer = lib_strdup("");
+        /* Show the cursor again now that the monitor accepts input. */
+        uimon_write_to_terminal(&fixed, "\033[?25h", 6);
     }
     pthread_mutex_unlock(&fixed.lock);
 
@@ -1718,6 +2025,10 @@ int console_init(void)
     pthread_mutexattr_init(&lock_attributes);
     pthread_mutexattr_settype(&lock_attributes, PTHREAD_MUTEX_RECURSIVE);
     pthread_mutex_init(&fixed.lock, &lock_attributes);
+
+    /* Supply dimensions before the GTK thread creates the terminal. */
+    fixed.columns = DEFAULT_COLUMNS;
+    fixed.rows    = DEFAULT_ROWS;
 
     if (native_monitor()) {
         return consolefb_init();

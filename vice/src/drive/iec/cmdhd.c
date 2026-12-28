@@ -422,9 +422,9 @@ static uint8_t get_pb(struct _i8255a_state *ctx, int8_t reg)
     cmdhd_context_t *hd = (cmdhd_context_t*)(ctx->p);
     uint8_t data = 0xff;
 
-    data = ((~cmdbus.bus << 2) & 0x80) | /* PATN */
+    data = ((~cmdbus.bus & 0x20) << 2) | /* PATN */
            (~cmdbus.bus & 0x40) |        /* PCLK */
-           ((~cmdbus.bus >> 7) & 0x01) | /* PREADY */
+           ((~cmdbus.bus & 0x80) >> 7) | /* PREADY */
            (hd->i8255a_i[1] & 0x3e);     /* Everything else */
 
     return data;
@@ -805,17 +805,19 @@ static void store_pra9(via_context_t *via_context, uint8_t byte, uint8_t oldpa,
     }
 }
 
-static uint8_t read_pra9(via_context_t *via_context, uint16_t addr)
+static uint8_t read_pra9(via_context_t *via_context, uint16_t addr, bool peek_only)
 {
     cmdhd_context_t *hd = (cmdhd_context_t *)via_context->context;
     scsi_context_t *scsi = (scsi_context_t*)(hd->scsi);
     uint8_t byte;
 
     byte = scsi_get_bus(scsi);
-    if (scsi->state!=SCSI_STATE_BUSFREE && ((addr & 0xf) == VIA_PRA) ) {
-        scsi_process_ack(scsi);
-    } else {
-        scsi_process_noack(scsi);
+    if (!peek_only) {
+        if (scsi->state != SCSI_STATE_BUSFREE && (addr & 0xf) == VIA_PRA) {
+            scsi_process_ack(scsi);
+        } else {
+            scsi_process_noack(scsi);
+        }
     }
     return byte;
 }
@@ -833,18 +835,21 @@ static void store_prb9(via_context_t *via_context, uint8_t byte, uint8_t p_oldpb
         scsi->sel, scsi->bsyo, byte, scsi->rst));
 }
 
-static uint8_t read_prb9(via_context_t *via_context)
+static uint8_t read_prb9(via_context_t *via_context, bool peek_only)
 {
     cmdhd_context_t *hd = (cmdhd_context_t *)via_context->context;
     scsi_context_t *scsi = (scsi_context_t*)(hd->scsi);
     uint8_t temp, state;
 
-    scsi_process_noack(scsi);
+    if (!peek_only) {
+        scsi_process_noack(scsi);
+    }
+
     IDBG((LOG, "CMDHD: rprb9: SEL=%d BSY=%d REQ=%d", scsi->sel, scsi->bsyo, scsi->req));
     if ( (via_context->via[VIA_PCR] & 0xf0) == 0xf0 ) {
-        temp=(scsi->sel) & (scsi->bsyo);
+        temp = (scsi->sel) & (scsi->bsyo);
     } else {
-        temp=(!scsi->sel) & (scsi->bsyo);
+        temp = (!scsi->sel) & (scsi->bsyo);
     }
 
     /* mask scsi state to cmd specific pld value */
@@ -876,7 +881,7 @@ static uint8_t read_prb9(via_context_t *via_context)
         (hd->scsi_dir << 3) | (state & 7);
 }
 
-static uint8_t read_prb10(via_context_t *via_context)
+static uint8_t read_prb10(via_context_t *via_context, bool peek_only)
 {
     uint8_t byte;
     drivevia_context_t *viap;
@@ -986,7 +991,7 @@ static void reset(via_context_t *via_context)
 {
 }
 
-static uint8_t read_pra10(via_context_t *via_context, uint16_t addr)
+static uint8_t read_pra10(via_context_t *via_context, uint16_t addr, bool peek_only)
 {
     return 255;
 }
@@ -1513,6 +1518,24 @@ int cmdhd_update_maxsize(unsigned int size, unsigned int unit)
     hd->scsi->max_imagesize = size;
     return 0;
 }
+
+/*
+    CMDHD 1.0 snapshot module format:
+
+   Type     | Name                  | Description
+   ----------------------------------------------
+   BYTE     | LEDs                  |
+   ARRAY    | i8255a_i              | 3
+   ARRAY    | i8255a_o              | 3
+   BYTE     | scsi_dir              |
+   BYTE     | preadyff              |
+
+    followed by i8255a data
+    followed by via core module
+    followed by via core module
+    followed by scsi core module
+    followed by rtc72421 core module
+*/
 
 #define CMDHD_SNAP_MAJOR 1
 #define CMDHD_SNAP_MINOR 0

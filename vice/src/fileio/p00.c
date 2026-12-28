@@ -70,7 +70,7 @@ static const unsigned char p00_hdr_magic_string[8] = "C64File";
 static int p00_check_name(const char *name)
 {
     int t = -1;
-    char *p;
+    const char *p;
 
     if (name == NULL || (p = strrchr(name, '.')) == NULL || strlen(++p) != 3) {
         return -1;
@@ -116,6 +116,8 @@ static int p00_read_header(struct rawfile_info_s *info, uint8_t *cbmname_return,
     }
 
     memcpy(cbmname_return, hdr + P00_HDR_CBMNAME_OFFSET, P00_HDR_CBMNAME_LEN);
+    /* do not trust the file to properly terminate the CBM name */
+    cbmname_return[P00_HDR_CBMNAME_LEN - 1] = 0;
 
     if (recsize_return != NULL) {
         *recsize_return = (int)hdr[P00_HDR_RECORDSIZE_OFFSET];
@@ -220,7 +222,7 @@ static char *p00_file_find(const char *file_name, const char *path)
 
 static size_t p00_eliminate_char_p00(char *filename, int pos)
 {
-    memcpy(&filename[pos], &filename[pos + 1], 16 - pos);
+    memmove(&filename[pos], &filename[pos + 1], 16 - pos);
     return strlen(filename);
 }
 
@@ -373,6 +375,8 @@ fileio_info_t *p00_open(const char *file_name, const char *path,
     char *fname = NULL;
     int type;
     int reclen = 0;
+    int reopen_read_write = 0;
+    char *reopen_name = NULL;
 
     if (command & FILEIO_COMMAND_FSNAME) {
         fname = lib_strdup(file_name);
@@ -396,6 +400,8 @@ fileio_info_t *p00_open(const char *file_name, const char *path,
             (command & FILEIO_COMMAND_MASK) == FILEIO_COMMAND_READ_WRITE) {
         fname = p00_file_create(file_name, path, open_type);
         command = (command & ~FILEIO_COMMAND_MASK) | FILEIO_COMMAND_WRITE;
+        /* p00_file_create has opened the file write-only, but this is REL and we need rw */
+        reopen_read_write = 1;
     }
 
     if (fname == NULL) {
@@ -405,9 +411,13 @@ fileio_info_t *p00_open(const char *file_name, const char *path,
     type = p00_check_name(fname);
 
     rawfile = rawfile_open(fname, path, command & FILEIO_COMMAND_MASK);
+    if (reopen_read_write) {
+        reopen_name = lib_strdup(fname);
+    }
     lib_free(fname);
 
     if (rawfile == NULL) {
+        lib_free(reopen_name);
         return NULL;
     }
 
@@ -438,10 +448,22 @@ fileio_info_t *p00_open(const char *file_name, const char *path,
             memset(rname, 0, sizeof(rname));
             strncpy(rname, file_name, 16);
             if (p00_write_header(rawfile, (uint8_t *)rname, reclen) < 0) {
+                lib_free(reopen_name);
                 rawfile_destroy(rawfile);
                 return NULL;
             }
             break;
+    }
+
+    /* The file and its header exist now, re-open as read+write if needed */
+    if (reopen_name != NULL) {
+        rawfile_destroy(rawfile);
+        rawfile = rawfile_open(reopen_name, path, FILEIO_COMMAND_READ_WRITE);
+        lib_free(reopen_name);
+        if (rawfile == NULL) {
+            return NULL;
+        }
+        rawfile_seek(rawfile, P00_HDR_LEN, SEEK_SET);
     }
 
     if (open_type == FILEIO_TYPE_REL && reclenp) {
@@ -451,6 +473,7 @@ fileio_info_t *p00_open(const char *file_name, const char *path,
             /* The given record length does not match the stored record
              * length */
             log_verbose(LOG_DEFAULT, "p00_open: record size: found %d != expected %d => record size mismatch\n", reclen, *reclenp);
+            rawfile_destroy(rawfile);
             return NULL;
         }
     }

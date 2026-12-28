@@ -58,6 +58,7 @@
 #include "log.h"
 #include "maincpu.h"
 #include "machine.h"
+#include "mousedrv.h"
 #ifdef HAVE_NETWORK
 #include "monitor_network.h"
 #include "monitor_binary.h"
@@ -166,6 +167,10 @@ static volatile int update_thread_priority = 1;
 
 static int set_relative_speed(int val, void *param)
 {
+    /* same limits as the UI: 1-100000 percent or 1-100000 fps */
+    if (val < -100000 || val > 100000) {
+        return -1;
+    }
     if (val == 0) {
         val = 100;
         log_warning(vsync_log, "Setting speed to 0 is no longer supported - use warp instead.");
@@ -487,6 +492,7 @@ static void update_performance_metrics(tick_t frame_tick)
     }
 }
 
+/* FIXME: really hsync, not vsync */
 void vsync_do_end_of_line(void)
 {
     const int microseconds_between_sync = 2 * 1000;
@@ -501,9 +507,21 @@ void vsync_do_end_of_line(void)
     CLOCK main_cpu_clock = maincpu_clk;
     CLOCK sync_clk_delta;
     double sync_emulated_ticks;
+    tick_t sync_emulated_whole_ticks;
 
     /* used to preserve the fractional ticks betwen calls */
     static double sync_emulated_ticks_offset;
+
+    /*
+     * This function is sometimes called from the UI thread, autostart, shutdown etc.
+     * The mainlock yield functions will assert that they are being called from the
+     * vice thread.
+     */
+    bool can_yield_to_ui = mainlock_is_vice_thread();
+
+    /* deal with any accumulated sound immediately
+       CAUTION: do this before "early exit" below to avoid crash at shutdown (bug #2163) */
+    tick_based_sync_timing = sound_flush();
 
     /*
      * Ideally the vic chip draw alarm wouldn't be triggered
@@ -512,20 +530,18 @@ void vsync_do_end_of_line(void)
 
     if (archdep_is_exiting()) {
         /* UI thread shutdown code can end up here ... :( */
-        if (mainlock_is_vice_thread()) {
+        if (can_yield_to_ui) {
             mainlock_yield();
         }
 
         return;
     }
 
-    /* deal with any accumulated sound immediately */
-    tick_based_sync_timing = sound_flush();
-
     tick_now = tick_now_after(last_sync_tick);
 
     if (sync_reset) {
-        log_message(vsync_log, "Sync reset");
+        log_verbose(vsync_log, "Sync reset");
+
         sync_reset = false;
         metrics_reset = true;
 
@@ -545,7 +561,9 @@ void vsync_do_end_of_line(void)
 
         if (warp_enabled) {
             /* During warp we need to periodically allow the UI a chance with the mainlock */
-            mainlock_yield();
+            if (can_yield_to_ui) {
+                mainlock_yield();
+            }
         } else {
             /*
              * Compare the emulated time vs host time.
@@ -561,11 +579,18 @@ void vsync_do_end_of_line(void)
             /* combine with leftover offset from last sync */
             sync_emulated_ticks += sync_emulated_ticks_offset;
 
-            /* calculate the ideal host tick representing the emulated tick */
-            sync_target_tick += sync_emulated_ticks;
+            /*
+             * Calculate the ideal host tick representing the emulated tick.
+             * Adding sync_emulated_ticks directly without conversion would
+             * calculate the sum as a double and the result may larger than what
+             * tick_t can hold, making that conversion UB. Calculated as tick_t
+             * we get the (fully defined) wrapping behaviour we want.
+             */
+            sync_emulated_whole_ticks = (tick_t)sync_emulated_ticks;
+            sync_target_tick += sync_emulated_whole_ticks;
 
             /* Preserve the fractional component for next time */
-            sync_emulated_ticks_offset = sync_emulated_ticks - (tick_t)sync_emulated_ticks;
+            sync_emulated_ticks_offset = sync_emulated_ticks - sync_emulated_whole_ticks;
 
             /*
              * How many host ticks to catch up with emulator?
@@ -580,24 +605,30 @@ void vsync_do_end_of_line(void)
 
                 /* If we can't rely on the audio device for timing, slow down here. */
                 if (tick_based_sync_timing) {
-                    mainlock_yield_and_sleep(ticks_until_target);
+                    if (can_yield_to_ui) {
+                        mainlock_yield_and_sleep(ticks_until_target);
+                    }
                 }
             } else if ((tick_t)0 - ticks_until_target > tick_per_second()) {
                 /* We are more than a second behind, reset sync and accept that we're not running at full speed. */
-
-                mainlock_yield();
+                if (can_yield_to_ui) {
+                    mainlock_yield();
+                }
 
                 log_warning(LOG_DEFAULT, "Sync is %.3f ms behind", (double)TICK_TO_MICRO((tick_t)0 - ticks_until_target) / 1000);
                 sync_reset = true;
             } else {
                 /* We are running slow - make sure we still yield to the UI thread if it's waiting */
 
-                mainlock_yield();
+                if (can_yield_to_ui) {
+                    mainlock_yield();
+                }
             }
         }
 
         /* deal with pending user input */
         joystick();
+        mousedrv_poll();
 
         last_sync_tick = tick_now;
         last_sync_clk = main_cpu_clock;

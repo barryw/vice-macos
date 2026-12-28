@@ -64,7 +64,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "c64.h"
 #include "c64-resources.h"
@@ -76,6 +75,7 @@
 #include "machine.h"
 #include "maincpu.h"
 #include "mem.h"
+#include "mem_bank_dynamic.h"
 #include "monitor.h"
 #include "ram.h"
 #include "sid.h"
@@ -117,18 +117,25 @@ uint8_t *mem_chargen_rom_ptr;
 read_func_ptr_t *_mem_read_tab_ptr;
 store_func_ptr_t *_mem_write_tab_ptr;
 read_func_ptr_t *_mem_read_tab_ptr_dummy;
+read_func_ptr_t *_mem_read_tab_ptr_opcode; /* opcode fetches (used by traps) */
 store_func_ptr_t *_mem_write_tab_ptr_dummy;
+#if USE_MMU_TRANSLATE
 static uint8_t **_mem_read_base_tab_ptr;
 static uint32_t *mem_read_limit_tab_ptr;
+#endif
 
 /* Memory read and write tables.  */
 static store_func_ptr_t mem_write_tab[NUM_VBANKS][NUM_CONFIGS][0x101];
 static read_func_ptr_t mem_read_tab[NUM_CONFIGS][0x101];
+static read_func_ptr_t mem_read_tab_opcode[NUM_CONFIGS][0x101]; /* opcode fetches (used by traps) */
+#if USE_MMU_TRANSLATE
 static uint8_t *mem_read_base_tab[NUM_CONFIGS][0x101];
 static uint32_t mem_read_limit_tab[NUM_CONFIGS][0x101];
-
+#endif
+/* Memory read and write tables. (watchpoint handling) */
 static store_func_ptr_t mem_write_tab_watch[0x101];
 static read_func_ptr_t mem_read_tab_watch[0x101];
+static read_func_ptr_t mem_read_tab_watch_opcode[0x101];
 
 /* Current video bank (0, 1, 2 or 3).  */
 static int vbank;
@@ -171,10 +178,28 @@ static void store_watch(uint16_t addr, uint8_t value)
     mem_write_tab[vbank][mem_config][addr >> 8](addr, value);
 }
 
+#if 0
+static uint8_t zero_read_watch_opcode(uint16_t addr)
+{
+    addr &= 0xff;
+    monitor_watch_push_load_addr(addr, e_comp_space);
+    return mem_read_tab_opcode[mem_config][0](addr);
+}
+
+static uint8_t read_watch_opcode(uint16_t addr)
+{
+    monitor_watch_push_load_addr(addr, e_comp_space);
+    return mem_read_tab_opcode[mem_config][addr >> 8](addr);
+}
+#endif
+
 /* called by mem_pla_config_changed(), mem_toggle_watchpoints() */
 static void mem_update_tab_ptrs(int flag)
 {
     if (flag) {
+        /* enable watchpoints on opcode fetches */
+        _mem_read_tab_ptr_opcode = mem_read_tab_watch_opcode;
+        /* enable watchpoints on regular accesses */
         _mem_read_tab_ptr = mem_read_tab_watch;
         _mem_write_tab_ptr = mem_write_tab_watch;
         if (flag > 1) {
@@ -191,6 +216,7 @@ static void mem_update_tab_ptrs(int flag)
         _mem_write_tab_ptr = mem_write_tab[vbank][mem_config];
         _mem_read_tab_ptr_dummy = mem_read_tab[mem_config];
         _mem_write_tab_ptr_dummy = mem_write_tab[vbank][mem_config];
+        _mem_read_tab_ptr_opcode = mem_read_tab_opcode[mem_config];
     }
 }
 
@@ -209,10 +235,11 @@ void mem_pla_config_changed(void)
 
     mem_update_tab_ptrs(watchpoints_active);
 
+#if USE_MMU_TRANSLATE
     _mem_read_base_tab_ptr = mem_read_base_tab[mem_config];
     mem_read_limit_tab_ptr = mem_read_limit_tab[mem_config];
-
     maincpu_resync_limits();
+#endif
 }
 
 uint8_t zero_read(uint16_t addr)
@@ -299,7 +326,6 @@ void ram_hi_store(uint16_t addr, uint8_t value)
 }
 
 /* ------------------------------------------------------------------------- */
-
 void mem_set_write_hook(int config, int page, store_func_t *f)
 {
     int i;
@@ -315,10 +341,12 @@ void mem_read_tab_set(unsigned int base, unsigned int index,
     mem_read_tab[base][index] = read_func;
 }
 
+#if USE_MMU_TRANSLATE
 void mem_read_base_set(unsigned int base, unsigned int index, uint8_t *mem_ptr)
 {
     mem_read_base_tab[base][index] = mem_ptr;
 }
+#endif
 
 void mem_initialize_memory(void)
 {
@@ -330,9 +358,11 @@ void mem_initialize_memory(void)
 
     /* setup watchpoint tables */
     mem_read_tab_watch[0] = zero_read_watch;
+    mem_read_tab_watch_opcode[0] = zero_read_watch;
     mem_write_tab_watch[0] = zero_store_watch;
     for (i = 1; i <= 0x100; i++) {
         mem_read_tab_watch[i] = read_watch;
+        mem_read_tab_watch_opcode[i] = read_watch;
         mem_write_tab_watch[i] = store_watch;
     }
 
@@ -340,10 +370,14 @@ void mem_initialize_memory(void)
     for (i = 0; i < NUM_CONFIGS; i++) {
         mem_set_write_hook(i, 0, zero_store);
         mem_read_tab[i][0] = zero_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[i][0] = mem_ram;
+#endif
         for (j = 1; j <= 0xfe; j++) {
             mem_read_tab[i][j] = ram_read;
+#if USE_MMU_TRANSLATE
             mem_read_base_tab[i][j] = mem_ram + (j << 8);
+#endif
             for (k = 0; k < NUM_VBANKS; k++) {
                 if ((j & 0xc0) == (k << 6)) {
                     switch (j & 0x3f) {
@@ -362,7 +396,9 @@ void mem_initialize_memory(void)
             }
         }
         mem_read_tab[i][0xff] = ram_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[i][0xff] = mem_ram + 0xff00;
+#endif
 
         /* vbank access is handled within `ram_hi_store()'.  */
         mem_set_write_hook(i, 0xff, ram_hi_store);
@@ -374,27 +410,36 @@ void mem_initialize_memory(void)
         mem_read_tab[1][i] = chargen_read;
         mem_read_tab[2][i] = chargen_read;
         mem_read_tab[3][i] = chargen_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[1][i] = NULL;
         mem_read_base_tab[2][i] = NULL;
         mem_read_base_tab[3][i] = NULL;
+#endif
     }
 
     c64dtvmeminit(0);
+#if USE_MMU_TRANSLATE
     c64dtvmem_limit_init(mem_read_limit_tab);
+#endif
 
+    /* wraparound */
     for (i = 0; i < NUM_CONFIGS; i++) {
         mem_read_tab[i][0x100] = mem_read_tab[i][0];
+        mem_read_tab_opcode[i][0x100] = mem_read_tab_opcode[i][0];
         for (j = 0; j < NUM_VBANKS; j++) {
             mem_write_tab[j][i][0x100] = mem_write_tab[j][i][0];
         }
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[i][0x100] = mem_read_base_tab[i][0];
+#endif
     }
 
     _mem_read_tab_ptr = mem_read_tab[7];
     _mem_write_tab_ptr = mem_write_tab[vbank][7];
+#if USE_MMU_TRANSLATE
     _mem_read_base_tab_ptr = mem_read_base_tab[7];
     mem_read_limit_tab_ptr = mem_read_limit_tab[7];
-
+#endif
     vicii_set_chargen_addr_options(0x7000, 0x1000);
 
     c64pla_pport_reset();
@@ -404,6 +449,7 @@ void mem_initialize_memory(void)
     c64dtvmem_init_config();
 }
 
+#if USE_MMU_TRANSLATE
 void mem_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limit)
 {
 #ifdef FEATURE_CPUMEMHISTORY
@@ -482,6 +528,7 @@ void mem_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limit
     }
 #endif
 }
+#endif
 
 /* ------------------------------------------------------------------------- */
 
@@ -1017,14 +1064,18 @@ void c64dtv_mapper_store(uint16_t addr, uint8_t value)
             get_trapflags();
             clear_trapflags();
             c64dtvmem_memmapper[0] = value;
+#if USE_MMU_TRANSLATE
             maincpu_resync_limits();
+#endif
             if (restore_trapflags()) {
                 log_message(c64dtvmem_log, "Changed KERNAL segment - disable TrapDevices if you encounter problems");
             }
             break;
         case 0x01:
             c64dtvmem_memmapper[1] = value;
+#if USE_MMU_TRANSLATE
             maincpu_resync_limits();
+#endif
             break;
         default:
             break;
@@ -1174,60 +1225,48 @@ static const int bankflags[MAXBANKS + 1] =
     -1
 };
 
+static const mem_bank_dynamic_config_t bank_dyn_config = {
+    .base_banknames   = banknames,
+    .base_banknums    = banknums,
+    .base_bankindex   = bankindex,
+    .base_bankflags   = bankflags,
+};
+static mem_bank_dynamic_t bank_dyn = { .cfg = &bank_dyn_config };
+
 const char **mem_bank_list(void)
 {
-    return banknames;
+    return mem_bank_dynamic_list(&bank_dyn);
 }
 
 const int *mem_bank_list_nos(void) {
-    return banknums;
+    return mem_bank_dynamic_list_nos(&bank_dyn);
 }
 
 /* return bank number for a given literal bank name */
 int mem_bank_from_name(const char *name)
 {
-    int i = 0;
-
-    while (banknames[i]) {
-        if (!strcmp(name, banknames[i])) {
-            return banknums[i];
-        }
-        i++;
-    }
-    return -1;
+    return mem_bank_dynamic_from_name(&bank_dyn, name);
 }
 
 /* return current index for a given bank */
 int mem_bank_index_from_bank(int bank)
 {
-    int i = 0;
-
-    while (banknums[i] > -1) {
-        if (banknums[i] == bank) {
-            return bankindex[i];
-        }
-        i++;
-    }
-    return -1;
+    return mem_bank_dynamic_index_from_bank(&bank_dyn, bank);
 }
 
 int mem_bank_flags_from_bank(int bank)
 {
-    int i = 0;
-
-    while (banknums[i] > -1) {
-        if (banknums[i] == bank) {
-            return bankflags[i];
-        }
-        i++;
-    }
-    return -1;
+    return mem_bank_dynamic_flags_from_bank(&bank_dyn, bank);
 }
 
 uint8_t mem_bank_read(int bank, uint16_t addr, void *context)
 {
     int paddr;
+    uint8_t v;
 
+    if (mem_bank_dynamic_try_read(&bank_dyn, bank, addr, &v)) {
+        return v;
+    }
     if ((bank >= 5) && (bank <= 36)) {
         return mem_ram[((bank - 5) << 16) + addr]; /* ram00..1f */
     }
@@ -1357,6 +1396,9 @@ void mem_bank_write(int bank, uint16_t addr, uint8_t byte, void *context)
 {
     int paddr;
 
+    if (mem_bank_dynamic_try_write(&bank_dyn, bank, addr, byte)) {
+        return;
+    }
     if ((bank >= 5) && (bank <= 36)) { /* ram00..1f */
         mem_ram[((bank - 5) << 16) + addr] = byte;
         return;

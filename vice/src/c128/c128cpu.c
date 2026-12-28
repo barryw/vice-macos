@@ -75,8 +75,8 @@ int maincpu_stretch = 0;
 /* 8502 memory refresh alarm counter */
 CLOCK c128cpu_memory_refresh_clk;
 
+/* FIXME: this should go through mem access functions too */
 #define PAGE_ZERO mem_page_zero
-
 #define PAGE_ONE mem_page_one
 
 #define DMA_FUNC z80_mainloop(CPU_INT_STATUS, ALARM_CONTEXT)
@@ -138,6 +138,13 @@ static uint8_t memmap_mem_read_dummy(unsigned int addr)
 {
     memmap_mark_read(addr);
     return (*_mem_read_tab_ptr_dummy[(addr) >> 8])((uint16_t)(addr));
+}
+
+/* used (just) for opcode fetches */
+static uint8_t memmap_mem_read_opcode(unsigned int addr)
+{
+    memmap_mark_read(addr);
+    return (*_mem_read_tab_ptr_opcode[(addr) >> 8])((uint16_t)(addr));
 }
 
 static void memmap_mem_store_dummy(unsigned int addr, unsigned int value)

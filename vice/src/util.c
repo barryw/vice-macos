@@ -317,7 +317,7 @@ char *util_subst(const char *s, const char *string, const char *replacement)
     sp = s;
     dp = result;
     do {
-        char *f = strstr(sp, string);
+        char *f = (char*)strstr(sp, string);
 
         if (f == NULL) {
             break;
@@ -645,7 +645,8 @@ uint32_t util_le_buf_to_dword(uint8_t *buf)
 {
     uint32_t data;
 
-    data = buf[0] | (buf[1] << 8) | (buf[2] << 16) | (buf[3] << 24);
+    data = buf[0] | ((uint32_t)buf[1] << 8) | ((uint32_t)buf[2] << 16)
+           | ((uint32_t)buf[3] << 24);
 
     return data;
 }
@@ -654,7 +655,8 @@ uint32_t util_be_buf_to_dword(uint8_t *buf)
 {
     uint32_t data;
 
-    data = buf[3] | (buf[2] << 8) | (buf[1] << 16) | (buf[0] << 24);
+    data = buf[3] | ((uint32_t)buf[2] << 8) | ((uint32_t)buf[1] << 16)
+           | ((uint32_t)buf[0] << 24);
 
     return data;
 }
@@ -729,7 +731,7 @@ int util_file_exists(const char *name)
 
 char *util_find_next_line(const char *pos)
 {
-    char *p = strchr(pos, '\n');
+    const char *p = strchr(pos, '\n');
 
     return (char *)(p == NULL ? pos : p + 1);
 }
@@ -834,9 +836,9 @@ void util_add_extension_maxpath(char *name, const char *extension, unsigned int 
     memcpy(name + name_len + 1, extension, ext_len + 1);
 }
 
-char *util_get_extension(const char *filename)
+const char *util_get_extension(const char *filename)
 {
-    char *s;
+    const char *s;
 
     if (filename == NULL) {
         return NULL;
@@ -1120,16 +1122,15 @@ char **util_strsplit(const char *string, const char *delimiter, int max_tokens)
 
     curpos   = string;
     resindex = 0;
-    ressize  = 0;
     while (*curpos != '\0' && ((max_tokens < 1) || (size_t)resindex < max_tokens)) {
         const char *delimpos;
         char       *token;
         size_t      tokenlen;
 
-        /* -1 for remainder, -1 for terminating NULL */
-        if (resindex == ressize - 2) {
+        /* +1 for remainder, +1 for terminating NULL */
+        if (resindex + 2 >= ressize) {
             ressize *= 2;
-            result = realloc(result, sizeof *result * ressize);
+            result = lib_realloc(result, sizeof *result * ressize);
         }
 
         delimpos = strstr(curpos, delimiter);

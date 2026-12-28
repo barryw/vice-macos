@@ -38,6 +38,7 @@
 #include "charset.h"
 #include "console.h"
 #include "lib.h"
+#include "mainlock.h"
 #include "mem.h"
 #include "mon_disassemble.h"
 #include "mon_util.h"
@@ -114,7 +115,7 @@ static void mon_buffer_alloc(void)
     }
 }
 
-static int mon_buffer_flush(void)
+int mon_buffer_flush(void)
 {
     int rv = 0;
 
@@ -174,21 +175,21 @@ static void mon_buffer_add(const char *buffer, unsigned int bufferlen)
 /*! \internal \brief Notify interested interfaces that the monitor opened.
 */
 void mon_event_opened(void) {
-    #ifdef HAVE_NETWORK
-        if (monitor_is_binary()) {
-            monitor_binary_event_opened();
-        }
-    #endif
+#ifdef HAVE_NETWORK
+    if (monitor_is_binary()) {
+        monitor_binary_event_opened();
+    }
+#endif
 }
 
 /*! \internal \brief Notify interested interfaces that the monitor closed.
 */
 void mon_event_closed(void) {
-    #ifdef HAVE_NETWORK
-        if (monitor_is_binary()) {
-            monitor_binary_event_closed();
-        }
-    #endif
+#ifdef HAVE_NETWORK
+    if (monitor_is_binary()) {
+        monitor_binary_event_closed();
+    }
+#endif
 }
 
 static int mon_out_buffered(const char *buffer, int mode, int maxlen)
@@ -517,7 +518,9 @@ char *uimon_in(const char *prompt)
 
         if (monitor_is_remote() || monitor_is_binary()) {
 
+            mainlock_yield_begin();
             vice_network_select_multiple(sockfd);
+            mainlock_yield_end();
 
             if (monitor_is_binary()) {
                 if (!monitor_binary_get_command_line()) {

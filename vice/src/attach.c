@@ -39,6 +39,7 @@
 #include "driveimage.h"
 #include "drive.h"
 #include "fsdevice.h"
+#include "fsimage.h"
 #include "fliplist.h"
 #include "lib.h"
 #include "log.h"
@@ -285,8 +286,16 @@ void file_system_init(void)
                 vdrive_device_setup(file_system[i].vdrive, i + 8);
                 serial_device_type_set(SERIAL_DEVICE_REAL, i + 8);
                 break;
+            case ATTACH_DEVICE_VIRT:
+                vdrive_device_setup(file_system[i].vdrive, i + 8);
+                serial_device_type_set(SERIAL_DEVICE_VIRT, i + 8);
+                break;
         }
-        file_system_set_serial_hooks(i + 8, file_system_device_enabled[i]);
+        if (file_system_device_enabled[i] == ATTACH_DEVICE_VIRT) {
+            file_system_set_serial_hooks(i + 8, ATTACH_DEVICE_NONE);
+        } else {
+            file_system_set_serial_hooks(i + 8, file_system_device_enabled[i]);
+        }
     }
 }
 
@@ -408,6 +417,16 @@ static int set_file_system_device(int val, void *param)
         DBG(("set_file_system_device invalid dev #%u", unit));
         return -1;
     }
+    switch (val) {
+        case ATTACH_DEVICE_NONE:    /* fall through */
+        case ATTACH_DEVICE_FS:      /* fall through */
+        case ATTACH_DEVICE_REAL:    /* fall through */
+        case ATTACH_DEVICE_VIRT:
+            break;
+        default:
+            return -1;
+    }
+
     idx = unit - 8;
     old_device_enabled = file_system_device_enabled[idx];
     new_device_enabled = val;
@@ -521,8 +540,10 @@ static void detach_disk_image(disk_image_t *image, vdrive_t *vdrive,
             }
 #endif
             machine_drive_image_detach(image, unit, drive);
-            drive_image_detach(image, unit, drive);
+            /* vdrive may still access the disk here if files are open,
+             * so it must be called before drive_image_detach. */
             vdrive_detach_image(image, unit, drive, vdrive);
+            drive_image_detach(image, unit, drive);
             break;
     }
     disk_image_close(image);
@@ -564,6 +585,31 @@ static void detach_disk_image_and_free(disk_image_t *image, vdrive_t *vdrive,
     if ((image != NULL) && (image == oldimg)) {
         disk_image_destroy(image);
     }
+}
+
+int probe_disk_image(const char *filename)
+{
+    disk_image_t new_image;
+
+    new_image.gcr = NULL;
+    new_image.p64 = lib_calloc(1, sizeof(TP64Image));
+    new_image.read_only = 1;
+
+    new_image.device = DISK_IMAGE_DEVICE_FS;
+
+    disk_image_media_create(&new_image);
+    disk_image_fsimage_name_set(&new_image, filename);
+
+    if (fsimage_open_probe(&new_image) < 0) {
+        P64ImageDestroy((PP64Image) new_image.p64);
+        lib_free(new_image.p64);
+        disk_image_media_destroy(&new_image);
+        return 0;
+    }
+    P64ImageDestroy((PP64Image) new_image.p64);
+    lib_free(new_image.p64);
+    disk_image_media_destroy(&new_image);
+    return 1;
 }
 
 static int attach_disk_image(disk_image_t *oldimage, vdrive_t *vdrive,
@@ -673,6 +719,7 @@ static int file_system_attach_disk_internal(unsigned int unit, unsigned int driv
                           file_system_device_enabled[unit - 8]) < 0) {
         return -1;
     } else {
+        log_message(attach_log, "Disk image unit %u:%u %s", unit, drive, filename);
         file_system_set_serial_hooks(unit, ATTACH_DEVICE_NONE);
         fliplist_set_current(unit, filename);
         ui_display_drive_current_image(unit - 8, drive, filename);

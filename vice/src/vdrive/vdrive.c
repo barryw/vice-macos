@@ -56,9 +56,11 @@
 #include "cbmdos.h"
 #include "diskconstants.h"
 #include "diskimage.h"
+#include "drive.h"
 #include "fsdevice.h"
 #include "lib.h"
 #include "log.h"
+#include "resources.h"
 #include "types.h"
 #include "vdrive-bam.h"
 #include "vdrive-command.h"
@@ -754,22 +756,85 @@ void vdrive_set_disk_geometry(vdrive_t *vdrive)
 
 /* ------------------------------------------------------------------------- */
 
-static unsigned int last_read_track, last_read_sector;
-static uint8_t last_read_buffer[256];
+/* FIXME: this needs to be per unit and drive */
+static int last_read_ptr = 1;
 
-void vdrive_get_last_read(unsigned int *track, unsigned int *sector, uint8_t **buffer)
+/* NOTE: since even the 1541 uses two buffers, we do the same here */
+static unsigned int last_read_track[2];
+static unsigned int last_read_sector[2];
+
+/* get the last (and second last) read buffer
+   - used by autostart to update the true drive emulation with the current state
+*/
+void vdrive_get_last_read(vdrive_t *vdrive, unsigned int *track, unsigned int *sector, uint8_t **buffer, int num)
 {
-    *track = last_read_track;
-    *sector = last_read_sector;
-    *buffer = last_read_buffer;
+    int devnr = vdrive->unit;
+    int type = DRIVE_TYPE_NONE;
+
+    *track = last_read_track[num];
+    *sector = last_read_sector[num];
+
+    if (devnr > 7) {
+        resources_get_int_sprintf("Drive%iType", &type, devnr);
+    }
+    DBG(("vdrive_get_last_read type:%d", type));
+    /* FIXME: handle all drives here */
+    if ((type == DRIVE_TYPE_1540) ||
+        (type == DRIVE_TYPE_1541) ||
+        (type == DRIVE_TYPE_1541II) ||
+        (type == DRIVE_TYPE_1570) ||
+        (type == DRIVE_TYPE_1571) ||
+        (type == DRIVE_TYPE_1571CR) ||
+        (type == DRIVE_TYPE_2031)) {
+        /* FIXME: this assumes the DOS uses buffers at 0x400 and 0x500 */
+        *buffer = &vdrive->ram[0x400 + (num * 256)];
+    } else if (type == DRIVE_TYPE_1551) {
+        /* FIXME: this assumes the DOS uses buffers at 0x500 and 0x600 */
+        *buffer = &vdrive->ram[0x500 + (num * 256)];
+    } else {
+        /* Fallback: this assumes the DOS uses buffers at 0x400 and 0x500 */
+        *buffer = &vdrive->ram[0x400 + (num * 256)];
+    }
 }
 
-void vdrive_set_last_read(unsigned int track, unsigned int sector, uint8_t *buffer)
+int vdrive_get_last_read_ptr(void)
 {
-    last_read_track = track;
-    last_read_sector = sector;
-    memcpy(last_read_buffer, buffer, 256);
+    return last_read_ptr;
 }
+
+
+void vdrive_set_last_read(vdrive_t *vdrive, unsigned int track, unsigned int sector, uint8_t *buffer)
+{
+    int devnr = vdrive->unit;
+    int type = DRIVE_TYPE_NONE;
+    if (devnr > 7) {
+        resources_get_int_sprintf("Drive%iType", &type, devnr);
+    }
+    DBG(("vdrive_set_last_read type:%d", type));
+    last_read_ptr ^= 1;
+    last_read_track[last_read_ptr] = track;
+    last_read_sector[last_read_ptr] = sector;
+
+    /* FIXME: handle all drives here */
+    if ((type == DRIVE_TYPE_1540) ||
+        (type == DRIVE_TYPE_1541) ||
+        (type == DRIVE_TYPE_1541II) ||
+        (type == DRIVE_TYPE_1570) ||
+        (type == DRIVE_TYPE_1571) ||
+        (type == DRIVE_TYPE_1571CR) ||
+        (type == DRIVE_TYPE_2031)) {
+        /* FIXME: this assumes the DOS uses buffers at 0x400 and 0x500 */
+        memcpy(&vdrive->ram[0x400 + (last_read_ptr * 256)], buffer, 256);
+    } else if (type == DRIVE_TYPE_1551) {
+        /* FIXME: this assumes the DOS uses buffers at 0x500 and 0x600 */
+        memcpy(&vdrive->ram[0x500 + (last_read_ptr * 256)], buffer, 256);
+    } else {
+        /* Fallback: this assumes the DOS uses buffers at 0x400 and 0x500 */
+        memcpy(&vdrive->ram[0x400 + (last_read_ptr * 256)], buffer, 256);
+    }
+}
+
+/* ------------------------------------------------------------------------- */
 
 static const signed int tosec4171[71] = {
       -1,
@@ -936,6 +1001,21 @@ static int vdrive_log_to_phy(vdrive_t *vdrive, disk_addr_t *dadr, unsigned int t
 }
 
 /* ------------------------------------------------------------------------- */
+
+/* Check if track+sector are valid for the current image/partition */
+int vdrive_check_track_sector(vdrive_t *vdrive, unsigned int track, unsigned int sector)
+{
+    disk_addr_t dadr;
+
+    if (vdrive_log_to_phy(vdrive, &dadr, track, sector) < 0) {
+        return -1;
+    }
+    if (disk_image_check_sector(vdrive->image, dadr.track, dadr.sector) < 0) {
+        return -1;
+    }
+    return 0;
+}
+
 /* This is where logical sectors are turned to physical. Not yet, but soon. */
 int vdrive_read_sector(vdrive_t *vdrive, uint8_t *buf, unsigned int track, unsigned int sector)
 {
@@ -950,15 +1030,25 @@ int vdrive_read_sector(vdrive_t *vdrive, uint8_t *buf, unsigned int track, unsig
     if (vdrive->image_mode < 0) {
         return CBMDOS_IPE_NOT_READY;
     }
+    /* no image, or no partition selected */
+    if (vdrive->image == NULL || vdrive->current_offset == UINT32_MAX) {
+        return CBMDOS_IPE_NOT_READY;
+    }
     ret = vdrive_log_to_phy(vdrive, &dadr, track, sector);
     if (ret < 0) {
-        return CBMDOS_IPE_NOT_READY;
+        /* not a block of this partition */
+        return CBMDOS_IPE_ILLEGAL_TRACK_OR_SECTOR;
     }
 
 #if 0
     ui_display_drive_track(vdrive->unit - 8, 0, dadr.track * 2);
 #endif
     ret = disk_image_read_sector(vdrive->image, buf, &dadr);
+    /* not a block of this image */
+    if (ret < 0
+        && disk_image_check_sector(vdrive->image, dadr.track, dadr.sector) < 0) {
+        ret = CBMDOS_IPE_ILLEGAL_TRACK_OR_SECTOR;
+    }
 #ifdef DEBUG_DRIVE
     log_debug(LOG_DEFAULT, "VDRIVE: read_sector %u %u = %d", dadr.track, dadr.sector, ret);
 #endif

@@ -1025,31 +1025,49 @@ int event_playback_active(void)
 
 /*-----------------------------------------------------------------------*/
 
+/*
+   EVENT 0.1 snapshot module format:
+
+   Type    | Name                   | Description
+   ----------------------------------------------
+
+   for each event_list_t this is NOT EVENT_TIMESTAMP
+
+   DWORD   | type                   |
+   CLOCK   | clock                  |
+   DWORD   | size                   |
+   ARRAY   | data                   |
+*/
+
+static char snap_module_name[] = "EVENT";
+#define SNAP_MAJOR 0
+#define SNAP_MINOR 1
+
 int event_snapshot_read_module(struct snapshot_s *s, int event_mode)
 {
     snapshot_module_t *m;
     uint8_t major_version, minor_version;
+    event_list_t *base;
     event_list_t *curr;
     unsigned int num_of_timestamps;
+    CLOCK next_clk;
 
     if (event_mode == 0) {
         return 0;
     }
 
-    m = snapshot_module_open(s, "EVENT", &major_version, &minor_version);
+    m = snapshot_module_open(s, snap_module_name, &major_version, &minor_version);
 
     /* This module is not mandatory.  */
     if (m == NULL) {
         return 0;
     }
 
-    destroy_list();
-    create_list();
-
-    curr = event_list->base;
+    /* read into a new list, the current one is only replaced on success */
+    base = lib_calloc(1, sizeof(event_list_t));
+    curr = base;
     num_of_timestamps = 0;
-    playback_time = 0;
-    next_timestamp_clk = CLOCK_MAX;
+    next_clk = CLOCK_MAX;
 
     while (1) {
         unsigned int type, size;
@@ -1062,49 +1080,55 @@ int event_snapshot_read_module(struct snapshot_s *s, int event_mode)
         */
         do {
             if (SMR_DW_UINT(m, &(type)) < 0) {
-                snapshot_module_close(m);
-                return -1;
+                goto fail;
             }
 
             if (SMR_CLOCK(m, &(clk)) < 0) {
-                snapshot_module_close(m);
-                return -1;
+                goto fail;
             }
 
             if (SMR_DW_UINT(m, &(size)) < 0) {
-                snapshot_module_close(m);
-                return -1;
+                goto fail;
             }
         } while (type == EVENT_TIMESTAMP);
+
+        /* size is untrusted data from the snapshot, validate against remaining byte count */
+        if (size > snapshot_module_get_remaining(m)) {
+            goto fail;
+        }
 
         if (size > 0) {
             data = lib_malloc(size);
             if (SMR_BA(m, data, size) < 0) {
-                snapshot_module_close(m);
-                return -1;
+                lib_free(data);
+                goto fail;
             }
         }
 
-        if (next_timestamp_clk == CLOCK_MAX) { /* if EVENT_INITIAL is missing */
-            next_timestamp_clk = clk;
+        if (next_clk == CLOCK_MAX) { /* if EVENT_INITIAL is missing */
+            next_clk = clk;
         }
 
         if (type == EVENT_INITIAL) {
+            /* the start mode is the first data byte */
+            if (size == 0) {
+                goto fail;
+            }
             if (data[0] == EVENT_START_MODE_RESET) {
-                next_timestamp_clk = 0;
+                next_clk = 0;
             } else {
-                next_timestamp_clk = clk;
+                next_clk = clk;
             }
         } else {
             /* insert timestamps each second */
-            while (next_timestamp_clk < clk)
+            while (next_clk < clk)
             {
                 curr->type = EVENT_TIMESTAMP;
-                curr->clk = next_timestamp_clk;
+                curr->clk = next_clk;
                 curr->size = 0;
                 curr->next = lib_calloc(1, sizeof(event_list_t));
                 curr = curr->next;
-                next_timestamp_clk += machine_get_cycles_per_second();
+                next_clk += machine_get_cycles_per_second();
                 num_of_timestamps++;
             }
         }
@@ -1119,20 +1143,33 @@ int event_snapshot_read_module(struct snapshot_s *s, int event_mode)
         }
 
         if (type == EVENT_RESETCPU) {
-            next_timestamp_clk -= clk;
+            next_clk -= clk;
         }
 
         curr->next = lib_calloc(1, sizeof(event_list_t));
         curr = curr->next;
     }
 
+    snapshot_module_close(m);
+
+    destroy_list();
+    create_list();
+    cut_list(event_list->base);
+    event_list->base = base;
+    event_list->current = base;
+
+    playback_time = 0;
     if (num_of_timestamps > 0) {
         playback_time = num_of_timestamps - 1;
     }
-
-    snapshot_module_close(m);
+    next_timestamp_clk = next_clk;
 
     return 0;
+
+fail:
+    snapshot_module_close(m);
+    cut_list(base);
+    return -1;
 }
 
 int event_snapshot_write_module(struct snapshot_s *s, int event_mode)
@@ -1144,7 +1181,7 @@ int event_snapshot_write_module(struct snapshot_s *s, int event_mode)
         return 0;
     }
 
-    m = snapshot_module_create(s, "EVENT", 0, 1);
+    m = snapshot_module_create(s, snap_module_name, SNAP_MAJOR, SNAP_MINOR);
 
     if (m == NULL) {
         return -1;

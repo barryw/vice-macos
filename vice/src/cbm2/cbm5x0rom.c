@@ -105,7 +105,7 @@ int cbm2rom_checksum(void)
     log_message(cbm2rom_log, "Kernal checksum is %d ($%04X).", sum, sum);
 
     /* Initialize Autostart */
-    autostart_init(10, 0);
+    autostart_init(10);
     return 0;
 }
 
@@ -117,7 +117,7 @@ int cbm2rom_load_kernal(const char *rom_name)
     /* De-initialize kbd-buf, autostart and tape stuff here before
        reloading the ROM the traps are installed in.  */
     kbdbuf_init(0, 0, 0, 0);
-    autostart_init(0, 0);
+    autostart_init(0);
     tape_init(&tapeinit);
 
     /* Load Kernal ROM.  */
@@ -126,6 +126,8 @@ int cbm2rom_load_kernal(const char *rom_name)
             log_error(cbm2rom_log, "Couldn't load ROM `%s'.", rom_name);
             return -1;
         }
+        /* copy loaded kernal to trap rom */
+        memcpy(mem_trap_rom + 0xe000, mem_rom + 0xe000, 0x2000);
     }
 
     return cbm2rom_checksum();
@@ -143,6 +145,8 @@ int cbm2rom_load_basic(const char *rom_name)
                       rom_name);
             return -1;
         }
+        /* copy loaded BASIC to trap rom */
+        memcpy(mem_trap_rom + 0x8000, mem_rom + 0x8000, 0x4000);
     } else {
         log_warning(cbm2rom_log, "Disabling BASIC by unloading ROM!");
         memset(mem_rom + 0x8000, 0xff, 0x4000);

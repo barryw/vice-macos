@@ -39,12 +39,14 @@
 #include "c64mem.h"
 #include "cartio.h"
 #include "cartridge.h"
+#include "cartridge_banks.h"
 #include "clockport.h"
 #include "cmdline.h"
 #include "crt.h"
 #include "export.h"
 #include "flash040.h"
 #include "lib.h"
+#include "log.h"
 #include "maincpu.h"
 #include "monitor.h"
 #include "ram.h"
@@ -79,10 +81,10 @@
 
 */
 
-/* #define DEBUGRR */
+/* #define DEBUG_RR */
 
-#ifdef DEBUGRR
-#define DBG(x)  printf x
+#ifdef DEBUG_RR
+#define DBG(x)  log_printf x
 #else
 #define DBG(x)
 #endif
@@ -145,8 +147,10 @@ static int freeze_button_pressed = 0;
 
 /* some prototypes are needed */
 static uint8_t retroreplay_io1_read(uint16_t addr);
+static uint8_t retroreplay_io1_peek(uint16_t addr);
 static void retroreplay_io1_store(uint16_t addr, uint8_t value);
 static uint8_t retroreplay_io2_read(uint16_t addr);
+static uint8_t retroreplay_io2_peek(uint16_t addr);
 static void retroreplay_io2_store(uint16_t addr, uint8_t value);
 static int retroreplay_dump(void);
 
@@ -165,7 +169,7 @@ static io_source_t retroreplay_io1_device = {
     retroreplay_io1_store,       /* store function */
     NULL,                        /* NO poke function */
     retroreplay_io1_read,        /* read function */
-    NULL,                        /* TODO: peek function */
+    retroreplay_io1_peek,        /* peek function */
     retroreplay_dump,            /* device state information dump function */
     CARTRIDGE_RETRO_REPLAY,      /* cartridge ID */
     IO_PRIO_NORMAL,              /* normal priority, device read needs to be checked for collisions */
@@ -182,7 +186,7 @@ static io_source_t retroreplay_io2_device = {
     retroreplay_io2_store,       /* store function */
     NULL,                        /* NO poke function */
     retroreplay_io2_read,        /* read function */
-    NULL,                        /* TODO: peek function */
+    retroreplay_io2_peek,        /* peek function */
     retroreplay_dump,            /* device state information dump function */
     CARTRIDGE_RETRO_REPLAY,      /* cartridge ID */
     IO_PRIO_NORMAL,              /* normal priority, device read needs to be checked for collisions */
@@ -278,7 +282,7 @@ uint8_t retroreplay_io1_read(uint16_t addr)
 {
     retroreplay_io1_device.io_source_valid = 0;
 
-/* DBG(("io1 r %04x\n",addr)); */
+/* DBG(("io1 r %04x",addr)); */
 
     if (rr_active) {
         switch (addr & 0xff) {
@@ -325,11 +329,42 @@ uint8_t retroreplay_io1_read(uint16_t addr)
     return 0;
 }
 
+/* same as retroreplay_io1_read(), but without side effects */
+static uint8_t retroreplay_io1_peek(uint16_t addr)
+{
+    if (rr_active) {
+        switch (addr & 0xff) {
+            case 0:
+            case 1:
+                return ((roml_bank & 3) << 3) | ((roml_bank & 4) << 5) |
+                ((roml_bank & 8) << 2) | allow_bank | reu_mapping |
+                rr_hw_flashjumper | (freeze_button_pressed << 2);
+            default:
+                if (rr_clockport_enabled && (addr & 0xff) < 0x10) {
+                    return 0;
+                }
+                if ((reu_mapping) && (!rr_frozen)) {
+                    if (export_ram || export_ram_at_a000) {
+                        if (allow_bank) {
+                            return export_ram0[0x1e00 + (addr & 0xff) + ((roml_bank & 3) << 13)];
+                        } else {
+                            return export_ram0[0x1e00 + (addr & 0xff)];
+                        }
+                    }
+                    if ((rr_cmode != CMODE_ULTIMAX) && (rr_cmode != CMODE_16KGAME)) {
+                        return flash040core_peek(flashrom_state, rom_offset + ((addr | 0xde00) & 0x1fff) + (roml_bank << 13));
+                    }
+                }
+        }
+    }
+    return 0;
+}
+
 void retroreplay_io1_store(uint16_t addr, uint8_t value)
 {
     int mode = CMODE_WRITE;
 
-    DBG(("io1 w %04x %02x\n", addr, value));
+    /* DBG(("RR io1 w %04x %02x", addr, value)); */
 
     if (rr_active) {
         switch (addr & 0xff) {
@@ -474,7 +509,7 @@ uint8_t retroreplay_io2_read(uint16_t addr)
 {
     retroreplay_io2_device.io_source_valid = 0;
 
-    DBG(("io2 r %04x\n", addr));
+    DBG(("io2 r %04x", addr));
 
     if (rr_active) {
         if ((!reu_mapping) && (!rr_frozen)) {
@@ -498,9 +533,29 @@ uint8_t retroreplay_io2_read(uint16_t addr)
     return 0;
 }
 
+/* same as retroreplay_io2_read(), but without side effects */
+static uint8_t retroreplay_io2_peek(uint16_t addr)
+{
+    if (rr_active) {
+        if ((!reu_mapping) && (!rr_frozen)) {
+            if (export_ram || export_ram_at_a000) {
+                if (allow_bank) {
+                    return export_ram0[0x1f00 + (addr & 0xff) + ((roml_bank & 3) << 13)];
+                } else {
+                    return export_ram0[0x1f00 + (addr & 0xff)];
+                }
+            }
+            if ((rr_cmode != CMODE_ULTIMAX) && (rr_cmode != CMODE_16KGAME)) {
+                return flash040core_peek(flashrom_state, rom_offset + ((addr | 0xdf00) & 0x1fff) + (roml_bank << 13));
+            }
+        }
+    }
+    return 0;
+}
+
 void retroreplay_io2_store(uint16_t addr, uint8_t value)
 {
-    DBG(("io2 w %04x %02x\n", addr, value));
+    DBG(("io2 w %04x %02x", addr, value));
 
     if (rr_active) {
         if ((!reu_mapping) && (!rr_frozen)) {
@@ -543,23 +598,25 @@ uint8_t retroreplay_roml_read(uint16_t addr)
 
 void retroreplay_roml_store(uint16_t addr, uint8_t value)
 {
-/*    DBG(("roml w %04x %02x ram:%d flash:%d\n", addr, value, export_ram, rr_hw_flashjumper)); */
+/*    DBG(("roml w %04x %02x ram:%d flash:%d", addr, value, export_ram, rr_hw_flashjumper)); */
     if (export_ram) {
         export_ram0[(addr & 0x1fff) + ((roml_bank & 3) << 13)] = value;
     } else {
         /* writes to flash are completely disabled if the flash jumper is not set */
         if (rr_hw_flashjumper) {
             flash040core_store(flashrom_state, rom_offset + (addr & 0x1fff) + (roml_bank << 13), value);
+#if USE_MMU_TRANSLATE
             if (flashrom_state->flash_state != FLASH040_STATE_READ) {
                 maincpu_resync_limits();
             }
+#endif
         }
     }
 }
 
 int retroreplay_roml_no_ultimax_store(uint16_t addr, uint8_t value)
 {
-/*    DBG(("roml w %04x %02x ram:%d flash:%d\n", addr, value, export_ram, rr_hw_flashjumper)); */
+/*    DBG(("roml w %04x %02x ram:%d flash:%d", addr, value, export_ram, rr_hw_flashjumper)); */
     if (rr_hw_flashjumper) {
         if (export_ram) {
             export_ram0[(addr & 0x1fff) + ((roml_bank & 3) << 13)] = value;
@@ -567,9 +624,11 @@ int retroreplay_roml_no_ultimax_store(uint16_t addr, uint8_t value)
         } else {
             /* writes to flash are completely disabled if the flash jumper is not set */
             flash040core_store(flashrom_state, rom_offset + (addr & 0x1fff) + (roml_bank << 13), value);
+#if USE_MMU_TRANSLATE
             if (flashrom_state->flash_state != FLASH040_STATE_READ) {
                 maincpu_resync_limits();
             }
+#endif
         }
     } else {
         /* Nordic Replay has RAM always writeable */
@@ -673,6 +732,7 @@ int retroreplay_peek_mem(export_t *ex, uint16_t addr, uint8_t *value)
     return CART_READ_THROUGH;
 }
 
+#if USE_MMU_TRANSLATE
 void retroreplay_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limit)
 {
 #if 0
@@ -729,6 +789,7 @@ void retroreplay_mmu_translate(unsigned int addr, uint8_t **base, int *start, in
     *start = 0;
     *limit = 0;
 }
+#endif
 
 static int retroreplay_dump(void)
 {
@@ -774,6 +835,68 @@ void retroreplay_powerup(void)
     ram_init_with_pattern(export_ram0, CART_RAM_SIZE, &ramparam);
 }
 
+/* ---------------------------------------------------------------------*/
+
+/* Linear memory view.
+ *
+ * Two cart_bank_info_t entries are registered with the bank registry:
+ *
+ *   - rrf00..rrf01: 128 KiB Flash ROM (29F010) as 2 banks of 64 KiB
+ *   - rrr00:        32 KiB SRAM as a single 64 KiB bank (lower half only)
+ *
+ * The upper half of rrr00 reads as zero and writes are dropped.  Reads
+ * index directly into the backing buffers.  Flash writes set
+ * flash_data[addr] and mark the chip dirty; the flash command-sequence
+ * handling in the normal CPU write path is bypassed.
+ */
+
+#define RR_FLASH_SIZE 0x20000              /* 29F010 = 128 KiB */
+#define RR_FLASH_BANKS (RR_FLASH_SIZE / 0x10000)  /* 2 banks of 64 KiB */
+#define RR_RAM_BANKS 1                     /* CART_RAM_SIZE = 32 KiB, exposed as 1 partial bank */
+
+static uint8_t rr_flash_read(unsigned int addr)
+{
+    return flashrom_state->flash_data[addr];
+}
+
+static void rr_flash_write(unsigned int addr, uint8_t value)
+{
+    flashrom_state->flash_data[addr] = value;
+    flashrom_state->flash_dirty = 1;
+}
+
+static uint8_t rr_ram_read(unsigned int addr)
+{
+    if (addr >= CART_RAM_SIZE) {
+        return 0;
+    }
+    return export_ram0[addr];
+}
+
+static void rr_ram_write(unsigned int addr, uint8_t value)
+{
+    if (addr >= CART_RAM_SIZE) {
+        return;
+    }
+    export_ram0[addr] = value;
+}
+
+static cart_bank_info_t rr_flash_bank_info = {
+    "rrf",                  /* prefix -> rrf00..rrf01 */
+    RR_FLASH_BANKS,
+    rr_flash_read,
+    rr_flash_write,
+    NULL                    /* next -- managed by registry */
+};
+
+static cart_bank_info_t rr_ram_bank_info = {
+    "rrr",                  /* prefix -> rrr00 */
+    RR_RAM_BANKS,
+    rr_ram_read,
+    rr_ram_write,
+    NULL
+};
+
 void retroreplay_freeze(void)
 {
     /* freeze button is disabled in flash mode */
@@ -808,7 +931,7 @@ int retroreplay_freeze_allowed(void)
 
 void retroreplay_config_init(void)
 {
-    DBG(("retroreplay_config_init flash:%d bank jumper: %d offset: %08x\n", rr_hw_flashjumper, rr_hw_bankjumper, rom_offset));
+    DBG(("retroreplay_config_init flash:%d bank jumper: %d offset: %08x", rr_hw_flashjumper, rr_hw_bankjumper, rom_offset));
 
     rr_active = 1;
     rr_frozen = 0;
@@ -831,7 +954,7 @@ void retroreplay_config_init(void)
 
 void retroreplay_reset(void)
 {
-    DBG(("retroreplay_reset flash:%d bank jumper: %d offset: %08x\n", rr_hw_flashjumper, rr_hw_bankjumper, rom_offset));
+    DBG(("retroreplay_reset flash:%d bank jumper: %d offset: %08x", rr_hw_flashjumper, rr_hw_bankjumper, rom_offset));
     rr_active = 1;
     rr_frozen = 0;
 
@@ -853,7 +976,7 @@ void retroreplay_reset(void)
 
 void retroreplay_config_setup(uint8_t *rawcart)
 {
-    DBG(("retroreplay_config_setup bank jumper: %d offset: %08x\n", rr_hw_bankjumper, rom_offset));
+    DBG(("retroreplay_config_setup bank jumper: %d offset: %08x", rr_hw_bankjumper, rom_offset));
 
     if (rr_hw_flashjumper) {
         rr_cmode = CMODE_RAM;
@@ -879,17 +1002,19 @@ int retroreplay_cart_enabled(void)
 static int set_rr_revision(int val, void *param)
 {
     rr_revision = val ? 1 : 0;
-
+    DBG(("set_rr_revision: %d", rr_revision));
+#if USE_MMU_TRANSLATE
     if (rr_active) {
         maincpu_resync_limits();
     }
+#endif
     return 0;
 }
 
 static int set_rr_flashjumper(int val, void *param)
 {
     rr_hw_flashjumper = val ? 1 : 0;
-    DBG(("set_rr_flashjumper: %d\n", rr_hw_flashjumper));
+    DBG(("set_rr_flashjumper: %d", rr_hw_flashjumper));
     return 0;
 }
 
@@ -907,22 +1032,26 @@ static int set_rr_bankjumper(int val, void *param)
     } else {
         rom_offset = 0x10000;
     }
+#if USE_MMU_TRANSLATE
     if (rr_active) {
         maincpu_resync_limits();
     }
-    DBG(("bank jumper: %d offset: %08x\n", rr_hw_bankjumper, rom_offset));
+#endif
+    DBG(("set_rr_bankjumper bank jumper: %d offset: %08x", rr_hw_bankjumper, rom_offset));
     return 0;
 }
 
 static int set_rr_bios_write(int val, void *param)
 {
     rr_bios_write = val ? 1 : 0;
+    DBG(("set_rr_bios_write: %d", rr_bios_write));
 
     return 0;
 }
 
 static int set_rr_clockport_device(int val, void *param)
 {
+    DBG(("set_rr_clockport_device: %d", val));
     if (val == clockport_device_id) {
         return 0;
     }
@@ -950,6 +1079,7 @@ static int set_rr_clockport_device(int val, void *param)
 
 static int clockport_activate(void)
 {
+    DBG(("clockport_activate"));
     if (rr_enabled) {
         return 0;
     }
@@ -967,6 +1097,7 @@ static int clockport_activate(void)
 
 static int clockport_deactivate(void)
 {
+    DBG(("clockport_deactivate"));
     if (!rr_enabled) {
         return 0;
     }
@@ -1084,6 +1215,9 @@ static int retroreplay_common_attach(void)
         return -1;
     }
 
+    cartridge_bank_register(&rr_flash_bank_info);
+    cartridge_bank_register(&rr_ram_bank_info);
+
     rr_enabled = 1;
 
     nofreeze_alarm = alarm_new(maincpu_alarm_context, "NoFreezeAlarm", nofreeze_alarm_handler, NULL);
@@ -1098,6 +1232,8 @@ int retroreplay_bin_attach(const char *filename, uint8_t *rawcart)
 
     retroreplay_filetype = 0;
     retroreplay_filename = NULL;
+
+    DBG(("retroreplay_bin_attach:%s", filename));
 
     fd = fopen(filename, MODE_READ);
     if (fd == NULL) {
@@ -1151,6 +1287,8 @@ int retroreplay_crt_attach(FILE *fd, uint8_t *rawcart, const char *filename, uin
     retroreplay_filetype = 0;
     retroreplay_filename = NULL;
 
+    DBG(("retroreplay_crt_attach:%s", filename));
+
     for (i = 0; i <= 15; i++) {
         if (crt_read_chip_header(&chip, fd)) {
             break;
@@ -1202,6 +1340,8 @@ int retroreplay_bin_save(const char *filename)
         return -1;
     }
 
+    DBG(("retroreplay_bin_save:%s", filename));
+
     fd = fopen(filename, MODE_WRITE);
 
     if (fd == NULL) {
@@ -1233,6 +1373,8 @@ int retroreplay_crt_save(const char *filename)
     crt_chip_header_t chip;
     uint8_t *data;
     int i;
+
+    DBG(("retroreplay_crt_save:%s", filename));
 
     fd = crt_create_v11(filename, CARTRIDGE_RETRO_REPLAY, rr_revision, 1, 0, STRING_RETRO_REPLAY);
 
@@ -1277,6 +1419,8 @@ int retroreplay_crt_save(const char *filename)
 
 int retroreplay_flush_image(void)
 {
+    DBG(("retroreplay_flush_image:%d", retroreplay_filetype));
+
     if (retroreplay_filetype == CARTRIDGE_FILETYPE_BIN) {
         return retroreplay_bin_save(retroreplay_filename);
     } else if (retroreplay_filetype == CARTRIDGE_FILETYPE_CRT) {
@@ -1287,6 +1431,9 @@ int retroreplay_flush_image(void)
 
 void retroreplay_detach(void)
 {
+    DBG(("retroreplay_detach"));
+    cartridge_bank_unregister(&rr_flash_bank_info);
+    cartridge_bank_unregister(&rr_ram_bank_info);
     if (rr_bios_write && flashrom_state->flash_dirty) {
         retroreplay_flush_image();
     }

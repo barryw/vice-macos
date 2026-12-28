@@ -76,8 +76,10 @@ void drivecpu65c02_setup_context(struct diskunit_context_s *drv, int i)
     drivecpu_int_status_ptr[drv->mynumber] = cpu->int_status;
 
     cpu->rmw_flag = 0;
+#if USE_MMU_TRANSLATE
     cpu->d_bank_limit = 0;
     cpu->d_bank_start = 0;
+#endif
     cpu->pageone = NULL;
     if (i) {
         cpu->snap_module_name = lib_msprintf("DRIVECPU%u", drv->mynumber);
@@ -124,6 +126,7 @@ void drivecpu65c02_setup_context(struct diskunit_context_s *drv, int i)
 #define STORE(a, b)       (*drv->cpud->store_func_ptr[(a) >> 8])(drv, (uint16_t)(a), (uint8_t)(b))
 #define STORE_ZERO(a, b)  (*drv->cpud->store_func_ptr[0])(drv, (uint16_t)(a), (uint8_t)(b))
 
+#if USE_MMU_TRANSLATE
 #define JUMP(addr)                                                         \
     do {                                                                   \
         reg_pc = (unsigned int)(addr);                                     \
@@ -141,7 +144,12 @@ void drivecpu65c02_setup_context(struct diskunit_context_s *drv, int i)
             }                                                              \
         }                                                                  \
     } while (0)
-
+#else
+#define JUMP(addr)                                                         \
+    do {                                                                   \
+        reg_pc = (unsigned int)(addr);                                     \
+    } while (0)
+#endif
 /* ------------------------------------------------------------------------- */
 
 static void cpu_reset(diskunit_context_t *drv)
@@ -170,6 +178,8 @@ void drivecpu65c02_reset_clk(diskunit_context_t *drv)
     drv->cpu->last_clk = maincpu_clk;
     drv->cpu->last_exc_cycles = 0;
     drv->cpu->stop_clk = 0;
+    rotation_reset(drv->drives[0]);
+    rotation_reset(drv->drives[1]);
 }
 
 void drivecpu65c02_reset(diskunit_context_t *drv)
@@ -227,21 +237,28 @@ void drivecpu65c02_init(diskunit_context_t *drv, int type)
     drivecpu65c02_reset(drv);
 }
 
-void drivecpu65c02_wake_up(diskunit_context_t *drv)
+void drivecpu65c02_wake_up(diskunit_context_t *drv, CLOCK clk_value)
 {
-    /* FIXME: this value could break some programs, or be way too high for
-       others.  Maybe we should put it into a user-definable resource.  */
-    if (maincpu_clk - drv->cpu->last_clk > 0xffffff
-        && *(drv->clk_ptr) > 934639) {
-        log_message(drv->log, "Skipping cycles.");
-        drv->cpu->last_clk = maincpu_clk;
+    if (drv->idling_method == DRIVE_IDLE_SKIP_CYCLES) {
+        /* FIXME: this value could break some programs, or be way too high for
+        others.  Maybe we should put it into a user-definable resource.  */
+        if ((clk_value > drv->cpu->last_clk) &&
+            ((clk_value - drv->cpu->last_clk) > 0xffffff) &&
+            (*(drv->clk_ptr) > 934639)) {
+            log_message(drv->log, "Skipping cycles.");
+            drv->cpu->last_clk = clk_value;
+        }
     }
+    /* NOTE: after this, cpu->stop_clk will be recalculated from
+             clk_value and cpu->last_clk */
 }
 
+#if 0
 void drivecpu65c02_sleep(diskunit_context_t *drv)
 {
     /* Currently does nothing.  But we might need this hook some day.  */
 }
+#endif
 
 /* Handle a ROM trap. */
 inline static uint32_t drive_trap_handler(diskunit_context_t *drv)
@@ -350,7 +367,7 @@ void drivecpu65c02_execute(diskunit_context_t *drv, CLOCK clk_value)
 
     cpu = drv->cpu;
 
-    drivecpu65c02_wake_up(drv);
+    drivecpu65c02_wake_up(drv, clk_value);
 
     /* Calculate number of main CPU clocks to emulate */
     if (clk_value > cpu->last_clk) {
@@ -359,20 +376,19 @@ void drivecpu65c02_execute(diskunit_context_t *drv, CLOCK clk_value)
         cycles = 0;
     }
 
+    /* advance cpu->stop_clk accordingly */
     while (cycles != 0) {
-        tcycles = cycles > 10000 ? 10000 : cycles;
+        tcycles = (cycles > 0x10000) ? 0x10000 : cycles;
         cycles -= tcycles;
 
-        cpu->cycle_accum += drv->cpud->sync_factor * tcycles;
-        cpu->stop_clk += cpu->cycle_accum >> 16;
-        cpu->cycle_accum &= 0xffff;
+        cpu->cycle_accum += (drv->cpud->sync_factor * tcycles);
+        cpu->stop_clk += (cpu->cycle_accum >> 16);
+        cpu->cycle_accum &= 0xffff; /* keep reminder */
     }
 
-    /* Run drive CPU emulation until the stop_clk clock has been reached.
-     * There appears to be a nasty 32-bit overflow problem here, so we
-     * paper over it by only considering subtractions of 2nd complement
-     * integers. */
-    while ((int) (*(drv->clk_ptr) - cpu->stop_clk) < 0) {
+    /* Run drive CPU emulation until the cpu->stop_clk clock has been reached. */
+    while (*drv->clk_ptr < cpu->stop_clk) {
+
 /* Include the R65C02 CPU emulation core.  */
 
 #define CLK (*(drv->clk_ptr))
@@ -397,9 +413,12 @@ void drivecpu65c02_execute(diskunit_context_t *drv, CLOCK clk_value)
 #define DMA_ON_RESET
 
 #define cpu_reset() (cpu_reset)(drv)
+
+#if USE_MMU_TRANSLATE
 #define bank_limit (cpu->d_bank_limit)
 #define bank_start (cpu->d_bank_start)
 #define bank_base (cpu->d_bank_base)
+#endif
 
 /* WDC_STP() and WDC_WAI() are not used on the R65C02. */
 #define WDC_STP()
@@ -409,7 +428,7 @@ void drivecpu65c02_execute(diskunit_context_t *drv, CLOCK clk_value)
     }
 
     cpu->last_clk = clk_value;
-    drivecpu65c02_sleep(drv);
+    /*drivecpu65c02_sleep(drv);*/
 }
 
 
@@ -428,8 +447,49 @@ static void drivecpu65c02_set_bank_base(void *context)
 
 /* ------------------------------------------------------------------------- */
 
+/* DRIVECPU65C02 1.5 snapshot module format:
+
+   type  | name                 | description
+   ------------------------------------------
+   CLOCK | clock                |
+   UBYTE | a                    |
+   UBYTE | x                    |
+   UBYTE | y                    |
+   UBYTE | sp                   |
+   WORD  | pc                   |
+   UBYTE | status               |
+   DWORD | last_opcode_info     |
+   CLOCK | last_clk             | was written as DWORD before 1.4
+   CLOCK | cycle_accum          | was written as DWORD before 1.4
+   CLOCK | last_exc_cycles      | was written as DWORD before 1.4
+   CLOCK | stop_clk             | was written as DWORD before 1.4
+   UBYTE | cpu_last_data        |
+   ARRAY | drive RAM            | size depends on drive
+
+   followed by CPU interrupt snapshot data
+
+   Drive RAM:
+   - FD2000/4000: $0000-$3fff followed by $5000-$7fff, before 1.5 only $0000-$1ffff
+   - CMD HD: $0000-$ffff
+*/
+
 #define SNAP_MAJOR 1
-#define SNAP_MINOR 3
+#define SNAP_MINOR 5
+
+/* read a CLOCK field as DWORD for pre-1.4 snapshots */
+static int read_clock(snapshot_module_t *m, CLOCK *value, int old_format)
+{
+    uint32_t dword;
+
+    if (!old_format) {
+        return SMR_CLOCK(m, value);
+    }
+    if (SMR_DW(m, &dword) < 0) {
+        return -1;
+    }
+    *value = dword;
+    return 0;
+}
 
 int drivecpu65c02_snapshot_write_module(diskunit_context_t *drv, snapshot_t *s)
 {
@@ -445,7 +505,7 @@ int drivecpu65c02_snapshot_write_module(diskunit_context_t *drv, snapshot_t *s)
     }
 
     if (0
-        || SMW_DW(m, (uint32_t) *(drv->clk_ptr)) < 0
+        || SMW_CLOCK(m, *(drv->clk_ptr)) < 0
         || SMW_B(m, (uint8_t)R65C02_REGS_GET_A(&(cpu->cpu_R65C02_regs))) < 0
         || SMW_B(m, (uint8_t)R65C02_REGS_GET_X(&(cpu->cpu_R65C02_regs))) < 0
         || SMW_B(m, (uint8_t)R65C02_REGS_GET_Y(&(cpu->cpu_R65C02_regs))) < 0
@@ -453,10 +513,10 @@ int drivecpu65c02_snapshot_write_module(diskunit_context_t *drv, snapshot_t *s)
         || SMW_W(m, (uint16_t)R65C02_REGS_GET_PC(&(cpu->cpu_R65C02_regs))) < 0
         || SMW_B(m, (uint8_t)R65C02_REGS_GET_STATUS(&(cpu->cpu_R65C02_regs))) < 0
         || SMW_DW(m, (uint32_t)(cpu->last_opcode_info)) < 0
-        || SMW_DW(m, (uint32_t)(cpu->last_clk)) < 0
-        || SMW_DW(m, (uint32_t)(cpu->cycle_accum)) < 0
-        || SMW_DW(m, (uint32_t)(cpu->last_exc_cycles)) < 0
-        || SMW_DW(m, (uint32_t)(cpu->stop_clk)) < 0
+        || SMW_CLOCK(m, cpu->last_clk) < 0
+        || SMW_CLOCK(m, cpu->cycle_accum) < 0
+        || SMW_CLOCK(m, cpu->last_exc_cycles) < 0
+        || SMW_CLOCK(m, cpu->stop_clk) < 0
         || SMW_B(m, cpu->cpu_last_data) < 0
         ) {
         goto fail;
@@ -468,7 +528,10 @@ int drivecpu65c02_snapshot_write_module(diskunit_context_t *drv, snapshot_t *s)
 
     if (drv->type == DRIVE_TYPE_2000
         || drv->type == DRIVE_TYPE_4000) {
-        if (SMW_BA(m, drv->drive_ram, 0x2000) < 0) {
+        /* $4000-$4fff is I/O */
+        if (0
+            || SMW_BA(m, drv->drive_ram, 0x4000) < 0
+            || SMW_BA(m, drv->drive_ram + 0x5000, 0x3000) < 0) {
             goto fail;
         }
     }
@@ -499,6 +562,7 @@ int drivecpu65c02_snapshot_read_module(diskunit_context_t *drv, snapshot_t *s)
     uint8_t a, x, y, sp, status;
     uint16_t pc;
     drivecpu_context_t *cpu;
+    int old_format;
 
     cpu = drv->cpu;
 
@@ -507,12 +571,18 @@ int drivecpu65c02_snapshot_read_module(diskunit_context_t *drv, snapshot_t *s)
         return -1;
     }
 
+    /* reject snapshot modules newer than what we can handle */
+    if (snapshot_version_is_bigger(major, minor, SNAP_MAJOR, SNAP_MINOR)) {
+        snapshot_set_error(SNAPSHOT_MODULE_HIGHER_VERSION);
+        goto fail;
+    }
+    old_format = snapshot_version_is_smaller(major, minor, 1, 4);
+
     /* Before we start make sure all devices are reset.  */
     drivecpu65c02_reset(drv);
 
-    /* XXX: Assumes `CLOCK' is the same size as a `DWORD'.  */
     if (0
-        || SMR_CLOCK(m, drv->clk_ptr) < 0
+        || read_clock(m, drv->clk_ptr, old_format) < 0
         || SMR_B(m, &a) < 0
         || SMR_B(m, &x) < 0
         || SMR_B(m, &y) < 0
@@ -520,10 +590,10 @@ int drivecpu65c02_snapshot_read_module(diskunit_context_t *drv, snapshot_t *s)
         || SMR_W(m, &pc) < 0
         || SMR_B(m, &status) < 0
         || SMR_DW_UINT(m, &(cpu->last_opcode_info)) < 0
-        || SMR_CLOCK(m, &(cpu->last_clk)) < 0
-        || SMR_CLOCK(m, &(cpu->cycle_accum)) < 0
-        || SMR_CLOCK(m, &(cpu->last_exc_cycles)) < 0
-        || SMR_CLOCK(m, &(cpu->stop_clk)) < 0
+        || read_clock(m, &(cpu->last_clk), old_format) < 0
+        || read_clock(m, &(cpu->cycle_accum), old_format) < 0
+        || read_clock(m, &(cpu->last_exc_cycles), old_format) < 0
+        || read_clock(m, &(cpu->stop_clk), old_format) < 0
         || SMR_B(m, &(cpu->cpu_last_data)) < 0
         ) {
         goto fail;
@@ -548,7 +618,14 @@ int drivecpu65c02_snapshot_read_module(diskunit_context_t *drv, snapshot_t *s)
 
     if (drv->type == DRIVE_TYPE_2000
         || drv->type == DRIVE_TYPE_4000) {
-        if (SMR_BA(m, drv->drive_ram, 0x2000) < 0) {
+        if (snapshot_version_is_smaller(major, minor, 1, 5)) {
+            /* older modules hold only $0000-$1fff */
+            if (SMR_BA(m, drv->drive_ram, 0x2000) < 0) {
+                goto fail;
+            }
+        } else if (0
+            || SMR_BA(m, drv->drive_ram, 0x4000) < 0
+            || SMR_BA(m, drv->drive_ram + 0x5000, 0x3000) < 0) {
             goto fail;
         }
     }

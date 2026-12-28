@@ -1307,6 +1307,17 @@ Set the random seed (for debugging).
 Put the specified string into the keyboard buffer. Note that you can specify
 specific keycodes by using C-style escaped hexcodes ("\x0a").
 
+@findex -keybuf-after-load, +keybuf-after-load
+@item -keybuf-after-load
+@itemx +keybuf-after-load
+If enabled, fill the keyboard buffer after autoload/start.
+
+@findex -keybuf-delay
+@item -keybuf-delay <cycles>
+Set additional keyboard buffer delay
+(@code{KbdbufDelay}).
+(0: use default)
+
 @findex -console
 @item -console
 Console mode (for music playback, or for running the emulator test programs)
@@ -1475,6 +1486,9 @@ of the machine you are emulating;
 the @dfn{keyboard maps}, text files describing the keyboard layout;
 
 @item
+the @dfn{joymap files}, text files with controller mappings.
+
+@item
 the @dfn{palette files}, text files describing the colors of the machine you
 are emulating.
 
@@ -1505,7 +1519,7 @@ The disk drive ROMs are looked for in a directory with @code{EMU} set to
 For example, if you have the C64 emulator installed in
 
 @example
-/usr/local/bin/x64
+/usr/local/bin/x64sc
 @end example
 
 then the value will be
@@ -1536,6 +1550,7 @@ resource values (@pxref{Resource files}).
 @menu
 * ROM files::                   Files containing dumps of the original ROMs.
 * Keymap files::                Files describing the keyboard layout.
+* Joymap files::                Files describing the joystick mapping.
 * Hotkeys files::               Files defining UI hotkeys.
 * Palette files::               Files defining the machine's colors.
 * Romset files::                Files defining the machine's ROM set.
@@ -1544,19 +1559,49 @@ resource values (@pxref{Resource files}).
 @node ROM files, Keymap files, Gtk3 Hotkeys files, System files, System files
 @section ROM files
 
-Every emulator requires its own ROM set.  For the VIC20 and the C64, the
+Every emulator requires its own ROM set.  For the C64, the
 ROM set consists of the following files:
 
 @itemize @bullet
 
 @item
-@file{kernal},  the Kernal ROM (8 KiB)
+@file{kernal-901227-03.bin},  the Kernal ROM (8 KiB)
 
 @item
-@file{basic}, the Basic ROM (8 KiB)
+@file{basic-901226-01.bin}, the BASIC ROM (8 KiB)
 
 @item
-@file{chargen}, the character generator ROM (4 KiB)
+@file{chargen-901225-01.bin}, the character generator ROM (4 KiB)
+
+@end itemize
+
+The VIC20 needs the following files:
+
+@itemize @bullet
+
+@item
+@file{kernal.901486-07.bin},  the Kernal ROM (8 KiB)
+
+@item
+@file{basic-901486-01.bin}, the BASIC ROM (8 KiB)
+
+@item
+@file{chargen-901460-03.bin}, the character generator ROM (4 KiB)
+
+@end itemize
+
+The Plus4 needs the following files:
+
+@itemize @bullet
+
+@item
+@file{kernal-318004-05.bin},  the Kernal ROM (16 KiB)
+
+@item
+@file{basic-318006-01.bin}, the BASIC ROM (16 KiB)
+
+@item
+@file{3plus1-317053-01.bin} and @file{3plus1-317054-01.bin}, the builtin '3plus1' software ROM (32 KiB)
 
 @end itemize
 
@@ -1565,13 +1610,19 @@ The C128 needs the following files:
 @itemize @bullet
 
 @item
-@file{kernal}, the Kernal ROM (8 KiB)
+@file{kernal-318020-05.bin}, the Kernal ROM (8 KiB)
 
 @item
-@file{basic}, the Basic + Editor ROM (32 KiB)
+@file{basiclo-318018-04.bin} and @file{basichi-318019-04.bin}, the Basic + Editor ROM (32 KiB)
 
 @item
-@file{chargen}, the character generator ROM (4 KiB)
+@file{chargen-390059-01.bin}, the character generator ROM (4 KiB)
+
+@item
+@file{kernal64-901227-03.bin}, the C64 Kernal ROM (8 KiB)
+
+@item
+@file{basic64-901226-01.bin}, the C64 BASIC ROM (8 KiB)
 
 @end itemize
 
@@ -1711,15 +1762,15 @@ The -23 ROM is a revised -19 ROM)
 @file{edit-2-n.901447-24.bin}, the PET3032 editor for graphics keyboards (2 KiB)
 (Commodore ROM image 901447-24)
 @item
-@file{edit-4-40-n-50Hz.901498-01.bi}, the PET4032 editor for graphics keyboards (2 KiB)
+@file{edit-4-40-n-50Hz.901498-01.bin}, the PET4032 editor for graphics keyboards (2 KiB)
 (Commodore ROM image 901498-01)
 @item
 @file{edit-4-40-b-50Hz.ts.bin}, the PET4032 editor for business keyboards (2 KiB)
 (Said to be "901498-01 modified to use a business keyboard on a 50Hz 4032")
 
 @item
-@file{edit-4-80-b-50Hz.901474-04_.bin}, the PET8032 editor for business keyboards (2 KiB)
-(Commodore ROM image 901474-04-?)
+@file{edit-4-80-b-50Hz.901474-04.bin}, the PET8032 editor for business keyboards (2 KiB)
+(Commodore ROM image 901474-04)
 
 @item
 @file{characters-1.901447-08.bin}, the character generator ROM (2KiB)
@@ -1794,28 +1845,28 @@ full (256 char) character set is computed by inverting.
 @itemize @bullet
 
 @item
-@file{kernal}, the KERNAL (8KiB) for the business machines (6xx/7xx)
+@file{kernal-901244-04a.bin}, the KERNAL (8KiB) for the business machines (6xx/7xx)
 
 @item
-@file{kernal.500}, the KERNAL (8KiB) for the personal machine (510) (901234-02)
+@file{kernal-901234-02.bin}, the KERNAL (8KiB) for the personal machine (510) (901234-02)
 
 @item
-@file{basic.128}, the CBM-II 128KiB BASIC (16KiB)
+@file{basic-901242+3-04a.bin}, the CBM-II 128KiB BASIC (16KiB)
 
 @item
-@file{basic.256}, CBM-II 256KiB BASIC (16KiB)
+@file{basic-901240+1-03.bin}, CBM-II 256KiB BASIC (16KiB)
 
 @item
-@file{basic.500}, C510 BASIC (16KiB) (901236-02 + 901235-02)
+@file{basic-901235+6-02.bin}, C510 BASIC (16KiB) (901236-02 + 901235-02)
 
 @item
-@file{chargen.500}, character generator ROM for the C5x0 (4KiB) (901225-01)
+@file{chargen-901225-01.bin}, character generator ROM for the C5x0 (4KiB) (901225-01)
 
 @item
-@file{chargen.600}, character generator ROM for the C6x0 (4KiB)
+@file{chargen-901237-01.bin}, character generator ROM for the C6x0 (4KiB)
 
 @item
-@file{chargen.700}, character generator ROM for the C7x0 (4KiB)
+@file{chargen-901232-02.bin}, character generator ROM for the C7x0 (4KiB)
 
 @end itemize
 
@@ -1827,12 +1878,12 @@ The SCPU64 needs the following files:
 @file{scpu64}, the SCPU64 ROM (128 KiB)
 
 @item
-@file{chargen}, the character generator ROM (4 KiB)
+@file{chargen-901225-01.bin}, the character generator ROM (4 KiB)
 
 @end itemize
 
 
-@node Keymap files, Palette files, ROM files, System files
+@node Keymap files, Joymap files, ROM files, System files
 @section Keymap files
 
 @dfn{Keymap files} are used to define the keyboard layout, defining which
@@ -2291,6 +2342,204 @@ keyboard matrix), and @code{1} specifies that every time the user presses
 @key{F2} the shift key on the C64 keyboard must be pressed.
 
 
+@node Joymap files, Palette files, Keymap files, System files
+@section Joymap files
+
+@dfn{Joymap files} are used to define how a host controller is mapped to the
+emulated joysticks. VICE uses one file per emulated machine to store the
+current default mapping, these files contain the mapping for several controllers.
+Files saved by the UI contain the mapping for one controller only, and can
+be reused.
+
+VICE joymap files have the @code{.vjm} default extension.
+
+@subsection Syntax of the hotkeys files
+
+@subsubsection Comments
+Comments are started with @code{#} and occupy the
+rest of the line, they can also appear inline after a directive or
+mapping.
+
+When creating new joymaps, please copy over the usual set of leading comments
+(which contain brief documentation). Please also add a line that indicates which
+controller exactly this mapping is for, and which OS and port (GTK/SDL) was used.
+If you save the mapping from the UI, all of this is automatically included.
+
+@subsubsection Directives
+Directives are special commands for the parser. They start with
+@strong{@code{!}} and are case-insensitive.
+
+@menu
+* !CLEAR::
+@end menu
+
+@strong{!CLEAR}
+@quotation
+
+@verbatim
+!clear
+@end verbatim
+
+@end quotation
+Clear all registered mappings. Usually used as the first directive in the
+default joymap file.
+
+@subsubsection Joystick mappings
+
+A line has 4 mandatory columns:
+
+@enumerate
+@item Joystick number (zero-based index of the hardware joystick)
+
+@item Input type
+@enumerate
+@item Axis (JOY_INPUT_AXIS)
+@item Button (JOY_INPUT_BUTTON)
+@item Hat (JOY_INPUT_HAT)
+@item Ball (JOY_INPUT_BALL)
+@end enumerate
+
+@item Input index
+@itemize
+@item For buttons, it is the zero-based index of the button
+@item For axes:
+@itemize
+@item if the action is 6 (POT_AXIS), it is the zero-based index of the axis
+@item otherwise, 0 and 1 are respectively the positive and negative directions of axis 0; 2 and 3 are respectively the positive and negative directions of axis 1 etc. In formulas: axis=inputindex/2 (integer division), direction = positive if inputindex % 2 == 0 , negative if inputindex % 2 == 1.
+@end itemize
+@item for hats, 0, 1, 2 and 3 are respectively up, down, left and right of hat 0; 4, 5, 6 and 7 are respectively up, down, left and right of hat 1, etc.
+@end itemize
+
+@item Action
+@enumerate 0
+@item NONE: none
+@item JOYSTICK: emulated joystick action
+@item KEYBOARD: emulated keyboard action
+@item MAP: SDL-only. Only works while the SDL settings menu is active. If a joystick action mapped to this is performed, the user is asked to press a key, which will become a hotkey to select the currently-selected menu
+@item UI_ACTIVATE: go to the settings menu (SDL) show the settings dialog (Gtk3)
+@item UI_FUNCTION: shortcut to a specific UI function. A string argument (unquoted) indicating the UI action to trigger. @xref{#action-list,,List of action names} for a list of action names.
+@item POT_AXIS: (only for axes of hardware joysticks) the analog value of the axis is the value of the emulated potentiometer
+@end enumerate
+
+@item For some actions, more columns are present:
+@itemize
+
+@item JOYSTICK
+@enumerate 5
+@item emulated joystick pin:
+@multitable @columnfractions .1 .5 .5
+@item 1
+@tab Joystick up / SNES pad up
+@item 2
+@tab Joystick down / SNES pad down
+@item 4
+@tab Joystick left / SNES pad left
+@item 8
+@tab Joystick right / SNES pad right
+@item 16
+@tab Joystick fire 1 / SNES pad B button
+@item 32
+@tab Joystick fire 2 / SNES pad Y button
+@item 64
+@tab Joystick fire 3 / SNES pad A button
+@item 128
+@tab SNES pad X button
+@item 256
+@tab SNES pad left bumber
+@item 512
+@tab SNES pad right bumber
+@item 1024
+@tab SNES pad select button
+@item 2048
+@tab SNES pad start button
+@end multitable
+@end enumerate
+
+@item KEYBOARD
+@enumerate 5
+@item row in the keyboard matrix layout
+@item column in the keyboard matrix layout
+@item flags (bit0: shift pressed)
+@end enumerate
+
+@item POT_AXIS
+@enumerate 5
+@item which potentiometer is affected:
+@enumerate 1
+@item Pot-X
+@item Pot-Y
+@end enumerate
+@end enumerate
+@end itemize
+
+@end enumerate
+
+@subsubsection Example
+
+Take this sample line from data/joymaps/sdl_joymap_ds3.vjm
+
+@example
+0 1 10 5 pause-toggle
+@end example
+
+@itemize
+@item First column: HW joystick 0
+@item Second column: input type is button (1)
+@item Third column: input index 10, so button 10
+@item Fourth column: action UI_FUNCTION (5)
+@item Fifth column: Toggle pause mode (pause-toggle)
+@end itemize
+
+@subsection Default mapping
+
+When the emulator starts up, and no mapping was previously configured, a minimal
+default mapping is applied: The first two axis will be used for the joystick
+directions, and the first 3 buttons will be fire buttons. Use the UI to further
+configure the mapping to your liking.
+
+We also provide a couple mapping files made for popular controllers, these follow
+the following scheme (if possible):
+
+@itemize @bullet
+@item First all existing buttons are mapped 1:1 (positional) to the SNES controller, ie
+DPad to DPad, Start to Start, Select to Select etc
+@item Left analog stick to joystick directions
+@item Right analog stick to paddle X/Y
+@item the "menu" key (on Playstation controllers it is the PS button) to the "pause"
+gui action
+@end itemize
+
+This way most stuff will work out of the Box. If you want to provide a mapping for your
+favourite controller, please use the same setup. We recommend to use the "joyride"
+program for testing, and to use one of the available SNES-controller emulations in VICE.
+
+@subsection Microflyte Joystick
+
+The Microflyte joystick is a very rare analog joystick specifically made to be used
+with flight simulators.
+
+To not clutter the UI too much, it does not show the descriptions of the buttons/axes
+for this device, refer to the following to table for creating a mapping:
+
+@multitable @columnfractions .1 .2
+@item @b{Joystick}
+@tab @b{Microflyte}
+@item Up
+@tab Throttle up
+@item Down
+@tab Throttle down
+@item Left
+@tab Brake
+@item Right
+@tab Flaps
+@item Fire
+@tab Reset
+@item Pot X
+@tab Left/Right
+@item Pot Y
+@tab Up/Down
+@end multitable
+
 @node Palette files, Romset files, Keymap files, System files
 @section Palette files
 
@@ -2715,6 +2964,7 @@ system/window manager. Mappings using @code{<Alt>} or
 @code{<Alt><Shift>} are usually fine.
 @end quotation
 
+@anchor{#action-list}
 @subsection List of action names
 @multitable @columnfractions 0.5 0.5
 @item @b{name}
@@ -4173,6 +4423,10 @@ port device is connected to a control port.
 
 @table @code
 
+@vindex JoysticksAreSwapped
+@item JoysticksAreSwapped
+Boolean indicating whether the first two joysticks/controllers are swapped.
+
 @vindex JoyPort1Device
 @item JoyPort1Device
 Set the device attached to:
@@ -4251,6 +4505,12 @@ Enable saving of the battery-backed real time clock data.
 @subsection Control port command-line options
 
 @table @code
+
+@findex -swapjoysticks, +swapjoysticks
+@item -swapjoysticks
+@item +swapjoysticks
+Swap/do not swap the first two joysticks/controllers.
+(@code{JoysticksAreSwapped})
 
 @findex -controlport1device
 @item -controlport1device <device>
@@ -4341,6 +4601,7 @@ Enable/Disable saving of the battery-backed real time clock data
 
 @node Control port and devices,  , Control port options, Control port settings
 @subsection Control port and devices
+
 
 x64/x64sc/xscpu64 control ports and devices:
 
@@ -4627,7 +4888,12 @@ x64/x64sc/xscpu64 control ports and devices:
 @tab Chalkboard Powerpad
 @tab X
 @tab X
+@item 44
+@tab Mouse (Joystick mouse)
+@tab X
+@tab X
 @end multitable
+
 
 x128 control ports and devices:
 
@@ -4862,7 +5128,12 @@ x128 control ports and devices:
 @tab Chalkboard Powerpad
 @tab X
 @tab X
+@item 44
+@tab Mouse (Joystick mouse)
+@tab X
+@tab X
 @end multitable
+
 
 x64dtv control ports and devices:
 
@@ -4898,6 +5169,7 @@ x64dtv control ports and devices:
 @tab X
 @end multitable
 
+
 xcbm2/xpet can handle the following devices on all control ports:
 
 @multitable @columnfractions .05 .33
@@ -4908,6 +5180,7 @@ xcbm2/xpet can handle the following devices on all control ports:
 @item 1
 @tab Joystick
 @end multitable
+
 
 xcbm5x0 control ports and devices:
 
@@ -5089,6 +5362,7 @@ xcbm5x0 control ports and devices:
 @tab X
 @tab X
 @end multitable
+
 
 xplus4 control ports and devices:
 
@@ -5409,7 +5683,21 @@ xplus4 control ports and devices:
 @tab
 @tab
 @tab X
+@item 44
+@tab Mouse (Joystick mouse)
+@tab
+@tab
+@tab
+@tab
+@tab
+@tab
+@tab
+@tab
+@tab
+@tab
+@tab X
 @end multitable
+
 
 xvic control ports and devices:
 
@@ -5620,11 +5908,15 @@ xvic control ports and devices:
 @item 42
 @tab Chalkboard Powerpad
 @tab X
+@item 44
+@tab Mouse (Joystick mouse)
+@tab X
 @end multitable
+
 
 Meaning of abreviations used in the tables above:
 
-@multitable @columnfractions .05 .33
+@multitable @columnfractions .05 .95
 @headitem abr
 @tab meaning
 @item N1
@@ -6145,12 +6437,6 @@ Enable/disable user defined keyset
 (@code{KeySetEnable=1}, @code{KeySetEnable=0})
 (all emulators except vsid).
 
-@findex -keybuf-delay
-@item -keybuf-delay <value>
-Set additional keyboard buffer delay
-(@code{KbdbufDelay}).
-(0: use default)
-
 @end table
 
 @node Sound settings, Drive settings, Control port settings, Settings and resources
@@ -6595,20 +6881,27 @@ The following settings, instead, are specific of each drive:
 
 @itemize @bullet
 
+@cindex Drive model
 @item
 ``Drive model'' specifies the model of the drive being emulated.
 @strong{Warning:} This will reset the drive.
 
+@cindex Enable parallel cable
 @item
 ``Enable parallel cable'' enables emulation of a SpeedDOS parallel
 cable; if you switch this option on and replace the original Commodore
 ROMs with SpeedDOS-compatible ones, you can speed up loading/saving times.
 
+@cindex Idle method
 @item
 ``Idle method'' specifies which method the drive emulation should use to
-save CPU cycles in the host CPU.  There are three methods:
+save CPU cycles in the host CPU.  There are four methods:
 
 @itemize @bullet
+@item
+@dfn{No idle}: The drives execute side by side with the main cpu, no matter
+what. So basically the drive works exactly as with the real thing, and nothing
+is done to reduce the power needs of the drive emulation. This is the default.
 @item
 @dfn{Skip cycles}: Each time the serial line is accessed by the C64, the
 drive executes all the cycles since the last time it ran.  If
@@ -6620,12 +6913,13 @@ accesses as with the previous option, but it is also always emulated at
 the end of each screen frame.  If the drive gets into the DOS idle loop,
 only pending interrupts are emulated to save time.
 @item
-@dfn{No traps}: Like ``Trap idle'', but without any traps at all.  So
-basically the drive works exactly as with the real thing, and nothing is
-done to reduce the power needs of the drive emulation.
+@dfn{Frame idle}: Again, the disk drive is still emulated upon serial line
+accesses as with the previous option, but it is also always emulated at
+the end of each video frame. This was the default for many years, but actually
+has no real advantage over @dfn{No idle}.
 @end itemize
 
-The first option (``Skip cycles'') is usually best for performance, as
+The second option (``Skip cycles'') is usually best for performance, as
 the drive is emulated as little as possible; on the other hand, you may
 notice sudden slowdowns (when the drive executes several cycles at once)
 and the LED status is never updated (because it would not be possible to
@@ -6643,7 +6937,7 @@ do this, even when they don't actually need to use the drive).
 <P>
 @end ifhtml
 
-The second option (``Trap idle'') is usually a bit slower, as at least
+The third option (``Trap idle'') is usually a bit slower, as at least
 interrupts are always emulated, but ensures the LED state is always
 updated correctly and always keeps the drive and the computer in sync.
 On the other hand, if a program installs a non-standard idle loop in the
@@ -6872,7 +7166,7 @@ Integer specifying the policy for 40-track support for drives 8 to 11.
 @itemx Drive11IdleMethod
 Integers specifying the idling method for the drive CPU.
 @xref{Drive settings}.
-(0: none, 1: skip cycles, 2: trap idle)
+(0: none, 1: skip cycles, 2: trap idle, 3: frame idle)
 
 @vindex Drive8RPM
 @vindex Drive9RPM
@@ -7111,7 +7405,7 @@ xplus4: (0: None, 1: Standard)
 Specifies <method> as the idling method for drives 8-11 respectively
 (@code{Drive8IdleMethod}, @code{Drive9IdleMethod},
 @code{Drive10IdleMethod}), @code{Drive11IdleMethod}).
-(0: none, 1: skip cycles, 2: trap idle)
+(0: none, 1: skip cycles, 2: trap idle, 3: frame idle)
 
 @findex -drive8extend
 @findex -drive9extend
@@ -8618,6 +8912,12 @@ Set the device attached to the second tape port (xpet only, see table below):
 @item 7
 @tab WordCraft dongle
 @tab xpet
+@item 8
+@tab PetSpeed dongle
+@tab xpet (port 1 only)
+@item 9
+@tab CASCOM packet-radio modem
+@tab x64, x64sc, x128
 @end multitable
 
 @table @code
@@ -8646,6 +8946,100 @@ parameters.
 @vindex TapecartTCRTFilename
 @item TapecartTCRTFilename
 String specifying the file name of the current tapecart image.
+
+@end table
+
+@table @code
+
+@vindex CascomMode
+@item CascomMode
+Integer specifying the CASCOM operating mode. 0: loopback self-test
+(TX bits are reflected back onto the RX lines), 1: audio (AFSK modem to
+and from the host soundcard), 2: network (AXUDP frame gateway).
+
+@vindex CascomTxRate
+@item CascomTxRate
+Integer specifying the host sample rate in Hz of the TX (output) audio
+stream in audio mode. (Default: 48000)
+
+@vindex CascomRxRate
+@item CascomRxRate
+Integer specifying the host sample rate in Hz of the RX (input) audio
+stream in audio mode. (Default: 48000)
+
+@vindex CascomTxAudioDev
+@item CascomTxAudioDev
+String specifying a substring of the host audio output device name used
+for TX audio in audio mode. An empty string selects the system default
+device.
+
+@vindex CascomRxAudioDev
+@item CascomRxAudioDev
+String specifying a substring of the host audio input device name used
+for RX audio in audio mode. An empty string selects the system default
+device.
+
+@vindex CascomMarkFreq
+@item CascomMarkFreq
+Integer specifying the mark (logical 1) tone frequency in Hz.
+(Default: 1200)
+
+@vindex CascomSpaceFreq
+@item CascomSpaceFreq
+Integer specifying the space (logical 0) tone frequency in Hz.
+(Default: 2200)
+
+@vindex CascomBaud
+@item CascomBaud
+Integer specifying the data rate in baud. (Default: 1200)
+
+@vindex CascomTxGain
+@item CascomTxGain
+Integer (0-100) specifying the TX audio output level in percent.
+(Default: 60)
+
+@vindex CascomTxGate
+@item CascomTxGate
+Boolean specifying whether TX audio is gated by PTT: when enabled, tones
+are only emitted while the emulated modem is keyed, with a short fade to
+avoid clicks - like a real radio. When disabled, the modem outputs a
+continuous tone like a bare TCM3105. (Default: on)
+
+@vindex CascomPttDevice
+@item CascomPttDevice
+String specifying the host serial device used to key a radio (PTT):
+a tty path on *nix (e.g. a USB-serial adapter), a COM port name on
+Windows. An empty string disables PTT keying.
+
+@vindex CascomPttLine
+@item CascomPttLine
+Integer specifying the serial control line used for PTT. 0: RTS, 1: DTR.
+
+@vindex CascomPttInvert
+@item CascomPttInvert
+Boolean specifying whether the PTT keying polarity is inverted.
+
+@vindex CascomNetPeer
+@item CascomNetPeer
+String specifying the peer host name or IP address that reconstructed
+AX.25 frames are sent to in network mode. An empty string disables
+sending.
+
+@vindex CascomNetPort
+@item CascomNetPort
+Integer specifying the UDP port of the AXUDP peer. (Default: 10093)
+
+@vindex CascomNetListenPort
+@item CascomNetListenPort
+Integer specifying the local UDP port to listen on for incoming AXUDP
+frames. (Default: 10093)
+
+@vindex CascomNetRxFilter
+@item CascomNetRxFilter
+String specifying an optional comma-separated list of callsigns; an
+incoming frame is only passed to the emulated machine if its AX.25
+destination or source call matches (SSID ignored). An empty string
+accepts all frames.
 
 @end table
 
@@ -8695,7 +9089,148 @@ Specify the tapecart log level. The default level of 0 only logs
 errors. Level 1 additionally logs mode changes and command bytes and
 level 2 adds details of command parameters.
 
+@findex -cascommode
+@item -cascommode <0-2>
+Set the CASCOM modem operating mode
+(0: loopback self-test, 1: audio AFSK, 2: AXUDP network gateway)
+(@code{CascomMode}).
+
+@findex -cascomtxrate
+@item -cascomtxrate <Hz>
+Set the CASCOM TX host audio sample rate
+(@code{CascomTxRate}).
+
+@findex -cascomrxrate
+@item -cascomrxrate <Hz>
+Set the CASCOM RX host audio sample rate
+(@code{CascomRxRate}).
+
+@findex -cascomtxaudiodev
+@item -cascomtxaudiodev <name>
+Set the CASCOM TX (output) audio device name substring, empty for the
+system default
+(@code{CascomTxAudioDev}).
+
+@findex -cascomrxaudiodev
+@item -cascomrxaudiodev <name>
+Set the CASCOM RX (input) audio device name substring, empty for the
+system default
+(@code{CascomRxAudioDev}).
+
+@findex -cascommarkfreq
+@item -cascommarkfreq <Hz>
+Set the CASCOM mark tone frequency
+(@code{CascomMarkFreq}).
+
+@findex -cascomspacefreq
+@item -cascomspacefreq <Hz>
+Set the CASCOM space tone frequency
+(@code{CascomSpaceFreq}).
+
+@findex -cascombaud
+@item -cascombaud <baud>
+Set the CASCOM data rate
+(@code{CascomBaud}).
+
+@findex -cascomtxgain
+@item -cascomtxgain <0-100>
+Set the CASCOM TX audio level in percent
+(@code{CascomTxGain}).
+
+@findex -cascomtxgate, +cascomtxgate
+@item -cascomtxgate
+@itemx +cascomtxgate
+Enable/Disable gating the CASCOM TX audio by PTT (tones only while
+keyed, with a short fade / continuous tone)
+(@code{CascomTxGate=1}, @code{CascomTxGate=0}).
+
+@findex -cascompttdevice
+@item -cascompttdevice <device>
+Set the CASCOM PTT serial device (tty path or COM port), empty to
+disable PTT
+(@code{CascomPttDevice}).
+
+@findex -cascompttline
+@item -cascompttline <0-1>
+Set the CASCOM PTT serial control line (0: RTS, 1: DTR)
+(@code{CascomPttLine}).
+
+@findex -cascompttinvert, +cascompttinvert
+@item -cascompttinvert
+@itemx +cascompttinvert
+Enable/Disable inverted CASCOM PTT keying polarity
+(@code{CascomPttInvert=1}, @code{CascomPttInvert=0}).
+
+@findex -cascomnetpeer
+@item -cascomnetpeer <host>
+Set the CASCOM network peer host that reconstructed AX.25 frames are
+sent to, empty to disable sending
+(@code{CascomNetPeer}).
+
+@findex -cascomnetport
+@item -cascomnetport <port>
+Set the CASCOM AXUDP peer UDP port
+(@code{CascomNetPort}).
+
+@findex -cascomnetlistenport
+@item -cascomnetlistenport <port>
+Set the CASCOM local UDP listen port
+(@code{CascomNetListenPort}).
+
+@findex -cascomnetrxfilter
+@item -cascomnetrxfilter <calls>
+Set the CASCOM RX callsign accept-list (comma separated, empty accepts
+all frames)
+(@code{CascomNetRxFilter}).
+
 @end table
+
+@c @node FIXME
+@subsection CASCOM usage
+
+The CASCOM device emulates a BayCom-compatible TCM3105 AFSK packet-radio
+modem on the cassette port, as used by DIGICOM 64 and similar C64/C128
+packet-radio software. It can operate as a real 1200-baud Bell-202
+soundcard modem (with optional serial-line PTT to key a radio), or as a
+frame-level gateway to AX.25-over-UDP peers (AXUDP, e.g. ax25ipd).
+
+Select the CASCOM device on tape port 1 (in the settings UI under Tape
+port devices, or with @code{-tapeport1device cascom}), choose an
+operating mode and boot your packet-radio software (e.g. DIGICOM 64).
+The software drives the modem exactly as it would the real
+cassette-port hardware.
+
+Audio mode works a real transceiver, or a host soundmodem:
+
+@example
+x64sc -tapeport1device cascom -cascommode 1 \
+  -cascomtxaudiodev "USB Audio" -cascomrxaudiodev "USB Audio" \
+  -cascompttdevice /dev/ttyUSB0 -cascompttline 0
+@end example
+
+@noindent
+connects the modem to the given host audio devices; with the audio and
+PTT lines wired to a transceiver this is a complete 1200-baud packet
+station. Without a radio, point both audio devices at a virtual audio
+cable shared with a host soundmodem such as Direwolf to exchange AX.25
+frames with host APRS/packet tools.
+
+Network mode exchanges AX.25 frames with an AXUDP peer, for example an
+ax25ipd gateway or a HamNet digipeater:
+
+@example
+x64sc -tapeport1device cascom -cascommode 2 \
+  -cascomnetpeer 44.0.0.1 -cascomnetport 10093 -cascomnetlistenport 10093
+@end example
+
+@noindent
+sends every frame the emulated software transmits to the peer as a UDP
+datagram and plays received datagrams back into the emulated modem at
+the configured baud rate.
+
+Loopback mode (@code{-cascommode 0}) needs no host resources at all: it
+reflects transmitted bits back to the receiver, which the packet
+software's loopback/test functions detect.
 
 @c -----------------------------------------------------------------------------
 
@@ -8798,9 +9333,12 @@ Set the device attached to the userport (see table below):
 @item 27
 @tab Userport PS/2 Mouse
 @tab x64dtv
-@item 27
+@item 28
 @tab Userport FunMP3
 @tab x64, x64sc, x128, xscpu64, xpet, xvic
+@item 29
+@tab V8 userport joy adapter
+@tab x64, x64sc, x128, xscpu64, x64dtv, xpet, xvic
 @end multitable
 
 @table @code
@@ -9030,7 +9568,8 @@ String specifying the logfile name for the monitor.
 
 @vindex MonitorChisLines
 @item MonitorChisLines
-Integer specifying the number of lines to keep in the cpu history. (only when enabled in configure)
+Integer specifying the number of lines to keep in the cpu history (10 to 10000000).
+(only when enabled in configure)
 
 @vindex MonitorScrollbackLines
 @item MonitorScrollbackLines
@@ -9145,7 +9684,7 @@ Specify logfile name for the monitor.
 
 @findex -monchislines
 @item -monchislines <value>
-Set number of lines to keep in the cpu history. (only when enabled in configure)
+Set number of lines to keep in the cpu history (10 to 10000000). (only when enabled in configure)
 (@code{MonitorChisLines}).
 
 @findex -monscrollbacklines
@@ -9828,6 +10367,8 @@ MACH 5
 @item
 Magic Desk
 @item
+Magic Desk Plus
+@item
 Magic Desk 16
 @item
 Magic Formel
@@ -10273,6 +10814,8 @@ The following cartridge types are valid:
 85: Magic Desk 16
 @item
 86: Protovision "Megabyter"
+@item
+87: Magic Desk Plus
 @end itemize
 
 @vindex CartridgeFile
@@ -10520,6 +11063,31 @@ numeric digits. Default is 87000000. LTK DOS install disks are locked to their
 respective LTK host adapor boot ROM. This setting will override the boot ROM 
 value.  The floppy disk serial number can be changed with a sector editor on 
 track 18, sector 18.
+
+@vindex MagicDeskPlusRevision
+@item MagicDeskPlusRevision
+Integer specifying the Magic Desk Plus hardware revision.
+(0: SRAM + 32KiB EEPROM, 1: SRAM + 8KiB EEPROM, 2: 32KiB EEPROM, 3: 8KiB EEPROM or 4: SRAM only)
+
+@vindex MagicDeskPlusSRAMImage
+@item MagicDeskPlusSRAMImage
+String specifying the filename of the optional 128KiB Magic Desk Plus SRAM
+image. Without an image, SRAM is still emulated, but its contents are temporary.
+
+@vindex MagicDeskPlusSRAMWrite
+@item MagicDeskPlusSRAMWrite
+Boolean specifying whether the Magic Desk Plus SRAM image is saved when the
+cartridge is detached or the emulator exits.
+
+@vindex MagicDeskPlusEEPROMImage
+@item MagicDeskPlusEEPROMImage
+String specifying the filename of the optional 8KiB or 32KiB Magic Desk Plus
+EEPROM image. Without an image, an 8KiB EEPROM is emulated temporarily.
+
+@vindex MagicDeskPlusEEPROMWrite
+@item MagicDeskPlusEEPROMWrite
+Boolean specifying whether the Magic Desk Plus EEPROM image is saved when the
+cartridge is detached or the emulator exits.
 
 @vindex MagicVoiceCartridgeEnabled
 @item MagicVoiceCartridgeEnabled
@@ -11403,6 +11971,39 @@ Set MMC Replay clockport device
 (@code{MMCRClockPort}).
 (0: None, 1: ETH64-II, 2: RRNet, 3: Silver Surfer, 4: MP3@@64, 5: Catweasel MkIII SID)
 
+@findex -cartmdp
+@item -cartmdp <name>
+Attach raw 256/512/1024KiB Magic Desk Plus cartridge image. The revision selected
+by @code{MagicDeskPlusRevision} is used.
+
+@findex -magicdeskplusrevision
+@item -magicdeskplusrevision <revision>
+Specify Magic Desk Plus revision
+(@code{MagicDeskPlusRevision}).
+(0: SRAM + 32KiB EEPROM, 1: SRAM + 8KiB EEPROM, 2: 32KiB EEPROM, 3: 8KiB EEPROM or 4: SRAM only)
+
+@findex -magicdeskplussramimage
+@item -magicdeskplussramimage <filename>
+Specify Magic Desk Plus SRAM image filename
+(@code{MagicDeskPlusSRAMImage}).
+
+@findex -magicdeskplussramwrite, +magicdeskplussramwrite
+@item -magicdeskplussramwrite
+@itemx +magicdeskplussramwrite
+Allow/disallow writes to Magic Desk Plus SRAM image
+(@code{MagicDeskPlusSRAMWrite=1}, @code{MagicDeskPlusSRAMWrite=0}).
+
+@findex -magicdeskpluseepromimage
+@item -magicdeskpluseepromimage <filename>
+Specify Magic Desk Plus EEPROM image filename
+(@code{MagicDeskPlusEEPROMImage}).
+
+@findex -magicdeskpluseepromwrite, +magicdeskpluseepromwrite
+@item -magicdeskpluseepromwrite
+@itemx +magicdeskpluseepromwrite
+Allow/disallow writes to Magic Desk Plus EEPROM image
+(@code{MagicDeskPlusEEPROMWrite=1}, @code{MagicDeskPlusEEPROMWrite=0}).
+
 @findex -cartmv
 @item -cartmv <name>
 Attach raw 16KiB Magic Voice cartridge image.
@@ -12202,7 +12803,7 @@ samples audible also on the 8580.
 ``Use reSID emulation'' specifies whether the more accurate (and
 resource hungry) reSID emulation is turned on or off.
 
-@cindex reSID samping method
+@cindex reSID sampling method
 @item
 ``reSID sampling method'' selects the method for conversion of the SID
 output signal to a sampling rate appropriate for playback by standard
@@ -12252,7 +12853,8 @@ almost 20kHz).
 @vindex SidStereo
 @item SidStereo
 Integer specifying the amount of emulated extra SIDs.
-(0: off, 1: 1 extra sid, 2: 2 extra sids, 3: three extra sids, 4: four extra sids, 5: five extra sids, 6: six extra sids, 7: seven extra sids)
+(0: off, 1: 1 extra sid, 2: 2 extra sids, 3: three extra sids, 4: four extra sids,
+ 5: five extra sids, 6: six extra sids, 7: seven extra sids, 8: eight extra sids, 9: nine extra sids)
 
 @vindex Sid2AddressStart
 @item Sid2AddressStart
@@ -12366,6 +12968,38 @@ Integer specifying the base address of the eigth SID
 0xDEC0, 0xDEE0, 0xDF00, 0xDF20, 0xDF40, 0xDF60, 0xDF80, 0xDFA0,
 0xDFC0, 0xDFE0)
 
+@vindex Sid9AddressStart
+@item Sid9AddressStart
+Integer specifying the base address of the ninth SID
+(x64, x64sc, xscpu64, x128 and vsid only).
+(x128: 0xD420, 0xD440, 0xD460, 0xD480, 0xD4A0, 0xD4C0, 0xD4E0,
+0xD700, 0xD720, 0xD740, 0xD760, 0xD780, 0xD7A0, 0xD7C0, 0xD7E0,
+0xDE00, 0xDE20, 0xDE40, 0xDE60, 0xDE80, 0xDEA0, 0xDEC0, 0xDEE0,
+0xDF00, 0xDF20, 0xDF40, 0xDF60, 0xDF80, 0xDFA0, 0xDFC0, 0xDFE0)
+(x64, x64sc, xscpu64, vsid: 0xD420, 0xD440, 0xD460, 0xD480, 0xD4A0,
+0xD4C0, 0xD4E0, 0xD500, 0xD520, 0xD540, 0xD560, 0xD580, 0xD5A0,
+0xD5C0, 0xD5E0, 0xD600, 0xD620, 0xD640, 0xD660, 0xD680, 0xD6A0,
+0xD6C0, 0xD6E0, 0xD700, 0xD720, 0xD740, 0xD760, 0xD780, 0xD7A0,
+0xD7C0, 0xD7E0, 0xDE00, 0xDE20, 0xDE40, 0xDE60, 0xDE80, 0xDEA0,
+0xDEC0, 0xDEE0, 0xDF00, 0xDF20, 0xDF40, 0xDF60, 0xDF80, 0xDFA0,
+0xDFC0, 0xDFE0)
+
+@vindex Sid10AddressStart
+@item Sid10AddressStart
+Integer specifying the base address of the tenth SID
+(x64, x64sc, xscpu64, x128 and vsid only).
+(x128: 0xD420, 0xD440, 0xD460, 0xD480, 0xD4A0, 0xD4C0, 0xD4E0,
+0xD700, 0xD720, 0xD740, 0xD760, 0xD780, 0xD7A0, 0xD7C0, 0xD7E0,
+0xDE00, 0xDE20, 0xDE40, 0xDE60, 0xDE80, 0xDEA0, 0xDEC0, 0xDEE0,
+0xDF00, 0xDF20, 0xDF40, 0xDF60, 0xDF80, 0xDFA0, 0xDFC0, 0xDFE0)
+(x64, x64sc, xscpu64, vsid: 0xD420, 0xD440, 0xD460, 0xD480, 0xD4A0,
+0xD4C0, 0xD4E0, 0xD500, 0xD520, 0xD540, 0xD560, 0xD580, 0xD5A0,
+0xD5C0, 0xD5E0, 0xD600, 0xD620, 0xD640, 0xD660, 0xD680, 0xD6A0,
+0xD6C0, 0xD6E0, 0xD700, 0xD720, 0xD740, 0xD760, 0xD780, 0xD7A0,
+0xD7C0, 0xD7E0, 0xDE00, 0xDE20, 0xDE40, 0xDE60, 0xDE80, 0xDEA0,
+0xDEC0, 0xDEE0, 0xDF00, 0xDF20, 0xDF40, 0xDF60, 0xDF80, 0xDFA0,
+0xDFC0, 0xDFE0)
+
 
 @vindex SidFilters
 @item SidFilters
@@ -12373,13 +13007,37 @@ Boolean specifying whether the built-in SID filters must be emulated.
 
 @vindex SidModel
 @item SidModel
-Integer specifying what model of the SID must be emulated.
+Integer specifying what model of the SID must be emulated; with more than
+one SID, the model of the first.
 (0: 6581, 1: 8580, 2: 8580D, 3: DTVSID)
+
+@vindex Sid2Model
+@vindex Sid3Model
+@vindex Sid4Model
+@vindex Sid5Model
+@vindex Sid6Model
+@vindex Sid7Model
+@vindex Sid8Model
+@vindex Sid9Model
+@vindex Sid10Model
+@item Sid2Model
+@itemx Sid3Model
+@itemx Sid4Model
+@itemx Sid5Model
+@itemx Sid6Model
+@itemx Sid7Model
+@itemx Sid8Model
+@itemx Sid9Model
+@itemx Sid10Model
+Integer specifying the model of the second to tenth SID, for each SID the
+machine is set up with. Used by the software SID engines
+(x64, x64sc, xscpu64, x128 and vsid only).
+(-1: same as the first SID, 0: 6581, 1: 8580, 2: 8580D)
 
 @vindex SidEngine
 @item SidEngine
 Integer specifying what SID engine will be used.
-(0: FastSID, 1: ReSID, 2: Catweasel MKIII, 3: HardSID, 4: ParSID Port 1, 5: ParSID Port 2, 6: ParSID Port 3, 7: USBSID-Pico)
+(0: FastSID, 1: ReSID, 2: Catweasel MKIII, 3: HardSID, 4: ParSID Port 1, 5: ParSID Port 2, 6: ParSID Port 3, 7: USBSID-Pico, 8: ReSIDfp)
 
 @vindex SidResidSampling
 @item SidResidSampling
@@ -12420,12 +13078,39 @@ Boolean specifying whether raw debug output is enabled. When enabled, the raw -
  not downsampled - audio data is written to a file called resid.raw in the current
  working directory.
 
+@vindex SidResid8580Gain
+@item SidResid8580Gain
+Integer that specifies reSID gain in percent [97] (90..100) for 8580.
+
+@vindex SidResid6581FilterCurve
+@item SidResid6581FilterCurve
+Integer that specifies the reSIDfp filter curve parameter [500] (0..1000) for the 6581.
+
+@vindex SidResid6581FilterRange
+@item SidResid6581FilterRange
+Integer that specifies the reSIDfp filter range parameter [500] (0..1000) for the 6581.
+
+@vindex SidResid8580FilterCurve
+@item SidResid8580FilterCurve
+Integer that specifies the reSIDfp filter curve parameter [500] (0..1000) for the 8580.
+
+@vindex SidResidCombinedWaveformStrength
+@item SidResidCombinedWaveformStrength
+Integer that specifies the reSIDfp strength of combined waveforms [1] (0..2).
+
+@vindex SidResid6581OldCaps
+@item SidResid6581OldCaps
+Boolean specifying whether to use the old 2200pf capacitors for 6581.
+
 @vindex SidUSBSIDReadMode
 @item SidUSBSIDReadMode
-Boolean specifying whether to enable USBSID-Pico read mode. When enabled, this
-mode allows for reading from SID registers that provides a means to configure an
-FPGASID that is seated on USBSID-Pico. This mode is not suited for regular audio
-use as it disables cycle exact writing & digiplay.
+Boolean specifying whether to enable USBSID-Pico read mode. When enabled, every
+read is a synchronous read of the SID, which provides a means to configure a SID
+clone (e.g. FPGASID, SIDKick-pico) seated on USBSID-Pico. This mode is not suited
+for regular audio use as it disables cycle exact writing & digiplay. On firmware
+v0.8.1+ (batch read), code that runs from SID space (e.g. the SIDKick-pico config tool loader)
+is read one loop iteration per USB round trip. When disabled, reads return the last
+written value.
 Default is (@code{SidUSBSIDReadMode=0}) for off, (@code{SidUSBSIDReadMode=1}) for on.
 
 @vindex SidUSBSIDAudioMode
@@ -12449,7 +13134,17 @@ Integer specifying the size in bytes to use as ringbuffer to store temporary dat
 SID writes to USBSID-Pico (must be a number divisable by 8), this allows for some audio quality
 tuning on slower systems.
 In most cases the default value of 8192 bytes is the right setting for best audio quality.
-(@code{SidUSBSIDBufferSize=512-16384}).
+Tunes with a very high rate of SID writes can overrun this buffer, heard as crackling.
+Use 65536 for such tunes. Values above 16384 are set by command line or configuration file only.
+(@code{SidUSBSIDBufferSize=512-65536}).
+@vindex SidUSBSIDBoards
+@item SidUSBSIDBoards
+String specifying a comma separated list of USBSID-Pico serial numbers, to use several boards at once.
+Boards are opened in the order listed, up to 4 boards. When empty (default), only the first board found is used.
+SIDs are numbered board by board (the SIDs of the first board come first), up to 8 SIDs in total.
+Boards are not clock locked to each other.
+Default is empty (@code{SidUSBSIDBoards=}), which uses only the first board found.
+
 
 @end table
 
@@ -12463,7 +13158,8 @@ In most cases the default value of 8192 bytes is the right setting for best audi
 @item -sidextra
 Specify the amount of extra SID chips to emulate
 (@code{SidStereo}).
-(0: off, 1: 1 extra sid, 2: 2 extra sids, 3: 3 extra sids, 4: 4 extra sids, 5: 5 extra sids, 6: 6 extra sids, 7: 7 extra sids)
+(0: off, 1: 1 extra sid, 2: 2 extra sids, 3: 3 extra sids, 4: 4 extra sids,
+ 5: 5 extra sids, 6: 6 extra sids, 7: 7 extra sids, 8: 8 extra sids, 9: 9 extra sids)
 
 @findex -sid2address
 @item -sid2address <Base address>
@@ -12584,6 +13280,40 @@ Specifies the start address for the eight SID chip
 0xDEC0, 0xDEE0, 0xDF00, 0xDF20, 0xDF40, 0xDF60, 0xDF80, 0xDFA0,
 0xDFC0, 0xDFE0)
 
+@findex -sid9address
+@item -sid9address @code{ADDRESS}
+Specifies the start address for the ninth SID chip
+(@code{Sid9AddressStart})
+(x64, x64sc, xscpu64, x128 and vsid only).
+(x128: 0xD420, 0xD440, 0xD460, 0xD480, 0xD4A0, 0xD4C0, 0xD4E0,
+0xD700, 0xD720, 0xD740, 0xD760, 0xD780, 0xD7A0, 0xD7C0, 0xD7E0,
+0xDE00, 0xDE20, 0xDE40, 0xDE60, 0xDE80, 0xDEA0, 0xDEC0, 0xDEE0,
+0xDF00, 0xDF20, 0xDF40, 0xDF60, 0xDF80, 0xDFA0, 0xDFC0, 0xDFE0)
+(x64, x64sc, xscpu64, vsid: 0xD420, 0xD440, 0xD460, 0xD480, 0xD4A0,
+0xD4C0, 0xD4E0, 0xD500, 0xD520, 0xD540, 0xD560, 0xD580, 0xD5A0,
+0xD5C0, 0xD5E0, 0xD600, 0xD620, 0xD640, 0xD660, 0xD680, 0xD6A0,
+0xD6C0, 0xD6E0, 0xD700, 0xD720, 0xD740, 0xD760, 0xD780, 0xD7A0,
+0xD7C0, 0xD7E0, 0xDE00, 0xDE20, 0xDE40, 0xDE60, 0xDE80, 0xDEA0,
+0xDEC0, 0xDEE0, 0xDF00, 0xDF20, 0xDF40, 0xDF60, 0xDF80, 0xDFA0,
+0xDFC0, 0xDFE0)
+
+@findex -sid10address
+@item -sid10address @code{ADDRESS}
+Specifies the start address for the tenth SID chip
+(@code{Sid10AddressStart})
+(x64, x64sc, xscpu64, x128 and vsid only).
+(x128: 0xD420, 0xD440, 0xD460, 0xD480, 0xD4A0, 0xD4C0, 0xD4E0,
+0xD700, 0xD720, 0xD740, 0xD760, 0xD780, 0xD7A0, 0xD7C0, 0xD7E0,
+0xDE00, 0xDE20, 0xDE40, 0xDE60, 0xDE80, 0xDEA0, 0xDEC0, 0xDEE0,
+0xDF00, 0xDF20, 0xDF40, 0xDF60, 0xDF80, 0xDFA0, 0xDFC0, 0xDFE0)
+(x64, x64sc, xscpu64, vsid: 0xD420, 0xD440, 0xD460, 0xD480, 0xD4A0,
+0xD4C0, 0xD4E0, 0xD500, 0xD520, 0xD540, 0xD560, 0xD580, 0xD5A0,
+0xD5C0, 0xD5E0, 0xD600, 0xD620, 0xD640, 0xD660, 0xD680, 0xD6A0,
+0xD6C0, 0xD6E0, 0xD700, 0xD720, 0xD740, 0xD760, 0xD780, 0xD7A0,
+0xD7C0, 0xD7E0, 0xDE00, 0xDE20, 0xDE40, 0xDE60, 0xDE80, 0xDEA0,
+0xDEC0, 0xDEE0, 0xDF00, 0xDF20, 0xDF40, 0xDF60, 0xDF80, 0xDFA0,
+0xDFC0, 0xDFE0)
+
 @findex -sidenginemodel
 @item -sidenginemodel <engine and model>
 Specify engine and model for the emulated SID chip
@@ -12599,19 +13329,45 @@ HardSID: 768/hardsid/hard/hs,
 ParSID Port 1: 1024/parsid/parsid1/par1/lpt1,
 ParSID Port 2: 1280/parsid2/par2/lpt2,
 ParSID Port 3: 1536/parsid3/par3/lpt3,
-USBSID-Pico: 1792/usbsid/usbs/us)
+USBSID-Pico: 1792/usbsid/usbs/us,
+ReSIDfp 6581: 2048/residfp/residfpold/residfp6581,
+ReSIDfp 8580: 2049/residfpnew/residfp8580,
+ReSIDfp 8580 + digiboost: 2050/residfpdigital/residfpd/residfpnewd/residfp8580d)
 
 @findex -sidengine
 @item -sidengine <engine>
 Specify engine for the emulated SID chip
 (@code{SidEngine}).
-(FastSID: 0, ReSID: 1, DTVSID: 2, HardSID: 3, ParSID Port 1: 4, ParSID Port 2: 5, ParSID Port 3: 6, USBSID-Pico: 7)
+(FastSID: 0, ReSID: 1, DTVSID: 2, HardSID: 3, ParSID Port 1: 4, ParSID Port 2: 5, ParSID Port 3: 6, USBSID-Pico: 7, ReSIDfp: 8)
 
 @findex -sidmodel
 @item -sidmodel <model>
-Specify model for the emulated SID chip
+Specify model for the emulated SID chip, or the first of several
 (@code{SidModel}).
 (6581: 0, 8580: 1, ReSID 8580 + digiboost: 2, DTVSID: 3)
+
+@findex -sid2model
+@findex -sid3model
+@findex -sid4model
+@findex -sid5model
+@findex -sid6model
+@findex -sid7model
+@findex -sid8model
+@findex -sid9model
+@findex -sid10model
+@item -sid2model <model>
+@itemx -sid3model <model>
+@itemx -sid4model <model>
+@itemx -sid5model <model>
+@itemx -sid6model <model>
+@itemx -sid7model <model>
+@itemx -sid8model <model>
+@itemx -sid9model <model>
+@itemx -sid10model <model>
+Specify the model of the second to tenth SID chip
+(@code{Sid2Model} to @code{Sid10Model})
+(x64, x64sc, xscpu64, x128 and vsid only).
+(same as the first SID: -1, 6581: 0, 8580: 1, 8580 + digiboost: 2)
 
 @findex -sidfilters, +sidfilters
 @item -sidfilters
@@ -12658,11 +13414,34 @@ Boolean specifying whether raw debug output is enabled. When enabled, the raw -
  not downsampled - audio data is written to a file called resid.raw in the current
  working directory.
 
+@findex -resid6581filtercurve
+@item -resid6581filtercurve <number>
+reSID filter curve setting for 6581 (0..1000).
+
+@findex -resid6581filterrange
+@item -resid6581filterrange <number>
+reSID filter range setting for 6581 (0..1000).
+
+@findex -resid8580filtercurve
+@item -resid8580filtercurve <number>
+reSID filter curve setting for 8580 (0..1000).
+
+@findex -residcombinedwaveformstrength
+@item -residcombinedwaveformstrength <number>
+reSIDfp strength of combined waveforms (0..2).
+
+@findex -resid6581oldcaps, +resid6581oldcaps
+@item -resid6581oldcaps
+@itemx +resid6581oldcaps
+Enable/disable old 6581 2200pf capacitors.
+(@code{SidResid6581OldCaps=1}, @code{SidResid6581OldCaps=0}).
+
 @findex -usreadmode
 @item -usreadmode <0 or 1>
-Enable USBSID-Pico read mode. When enabled, this mode allows for reading from SID
- registers that provides a means to configure an FPGASID that is seated on USBSID-Pico.
- This mode is not suited for regular audio use as it disables cycle exact writing & digiplay.
+Enable USBSID-Pico read mode. When enabled, every read is a synchronous read of the SID,
+ for configuring a SID clone seated on USBSID-Pico; this disables cycle exact writing &
+ digiplay. On firmware v0.8.1+ (batch read), code that runs from SID space (e.g. the SIDKick-pico
+ config tool loader) is read one loop iteration per USB round trip.
   Default is (@code{SidUSBSIDReadMode=0}) for off, (@code{SidUSBSIDReadMode=1}) for on.
 
 @findex -usaudiomode
@@ -12685,7 +13464,16 @@ Specifies the minimal difference in bytes to use between the head and tail of th
 Specifies the size in bytes to use as ringbuffer to store temporary data when sending
  SID writes to USBSID-Pico, this allows for some audio quality tuning on slower systems.
  In most cases the default value of 8192 bytes is the right setting for best audio quality.
-  (@code{SidUSBSIDBufferSize=512-16384}).
+ Tunes with a very high rate of SID writes can overrun this buffer, heard as crackling.
+ Use 65536 for such tunes.
+  (@code{SidUSBSIDBufferSize=512-65536}).
+@findex -usbsidboards
+@item -usbsidboards <serial,serial,...>
+Set the USBSID-Pico serial numbers to open, comma separated (@code{SidUSBSIDBoards}).
+Boards are opened in the order listed, up to 4 boards. SIDs are numbered board by board, up to 8 SIDs in total.
+Boards are not clock locked to each other.
+  Default is empty (@code{SidUSBSIDBoards=}), which uses only the first board found.
+
 
 @end table
 
@@ -14526,7 +15314,7 @@ To run VIC-20 games, you can try the following:
 Try to autorun with different memory sets: "no expansion", "3KiB" and "Full"
 @item
 Load the file in a hex editor and have a look at the first two bytes. If they
-are e.g. @code{00 A0} the file should probably be attached as a cartridge image at @code {$A000}.
+are e.g. @code{00 A0} the file should probably be attached as a cartridge image at @code{$A000}.
 @item
 Some programs, (eg the loadable Scott Adams text adventures) have to be loaded
 into the expanded memory blocks, and then run with the expansion disabled via
@@ -17553,6 +18341,150 @@ Register $0C (RAM address high) = #$02
 
 The last value causes the board to switch into graphics mode; former values set up proper screen dimensions for 512x256 display.
 
+@subsubsection The meaning of the bits in $E888
+
+On zimmers.net is a 1-page document 324890-01_manual.pdf which
+reads (my translation from German):
+@quotation
+The 8296 HIRES Graphics is an emulation of the 512*256 Commodore High Speed
+Graphics, which uses the built-in RAM and 6502 microprocessor.
+
+A hardware addition is plugged into the socket of the CRTC (UC9) and the
+character ROM (UC5).
+
+The software for emulating the High Speed Graphics is contained in a 4 KB
+EPROM ($9000, UE10), and a BASIC-extension to use the graphics is in a
+further 4K EPROM ($A000, UE9).
+
+The "hidden" RAM behind the EPROM in UE9 and the BASIC ROM is used as screen
+memory.
+
+On the extension board there is a 4-fold DIL switch (1 to 4), with which one
+can set jumpers JU3, JU4, JU7, JU6 by hardware.
+
+By writing a latch at $E888 (decimal 59582), the jumpers JU3...JU7  are
+controlled by software (independently of the DIL-settings).
+
+@multitable @columnfractions .10 .10  .30 .15
+@item
+Bit
+@tab
+Value
+@tab
+Jumper/Signal
+@tab
+Note
+
+@item
+0
+@tab
+1
+@tab
+JU4 /RAMSEL9
+@tab
+1)
+@item
+1
+@tab
+2
+@tab
+JU3 /RAMSELA
+@tab
+1)
+@item
+2
+@tab
+4
+@tab
+JU5 /RAMON
+@tab
+1)
+@item
+3
+@tab
+8 
+@tab
+---
+@item
+4
+@tab
+16
+@tab
+JU7
+@tab
+2)
+@item
+5
+@tab
+32
+@tab
+JU6
+@tab
+2)
+@item
+6
+@tab
+64
+@tab
+---
+@item
+7
+@tab
+128
+@tab
+LATCHON
+@tab
+3)
+@end multitable
+
+@enumerate 1
+@item @c 1
+On the original motherboard the signals /RAMSELA, /RAMSEL9 and /RAMON
+can be controlled by PA0, PA1 and PA3 of the user port, if jumpers
+JU3, JU4 and JU5 are closed.
+On the adapter, "off" of the DIL-switch means
+for 1 and 2: RAMSELA and RAMSEL9 : high;
+for 3 and 4: Jumper J6 and J7: placed (closed)
+@item @c 2
+high = jumper placed
+@item @c 3
+high = Latch On
+@end enumerate
+@end quotation
+
+(unfortunately the document doesn't say what "Latch On" does, but I guess
+that if it is off, the @code{/RAM*} signals are set by the DIL switches.)
+
+Here is a quick reminder of the meaning of the 8296's jumpers:
+
+@itemize
+@item
+JU1
+set /RAMSELA to GND (do not use JU1/JU3 together)
+@item
+JU2
+set /RAMSEL9 to GND (do not use JU2/JU4 together)
+@item
+JU3
+set /RAMSELA to Userport PA0 (do not use JU1/JU3 together)
+@item
+JU4
+set /RAMSEL9 to Userport PA1 (do not use JU2/JU4 together)
+@item
+JU5
+set /RAMON to Userport PA2
+@item
+JU6
+set J4 expansion port pin /SEL EXP to /CSA ($A*** ROM)
+@item
+JU7
+set J4 expansion port pin /SEL EXP to /CS9 ($9*** ROM)
+@item
+JU8/JU9 
+set JU8, unset JU9: do not use video MA12 for RAM addressing;
+unset JU8, set JU9: use video MA12 for RAM addressing.
+@end itemize
+
 @c --------------------------------------------------------------
 
 @node CBM-II-specific, VSID-specific, PET-specific, Machine-specific features
@@ -18995,11 +19927,94 @@ Each module has a name and saves the state of an entity like a CIA, the CPU,
 or the memory.
 
 @menu
+* Terminology::
+* Module framework::
 * Emulator modules::
-* Module formats::
+* Common Modules::
 @end menu
 
-@node Emulator modules, Module formats, Snapshot format, Snapshot format
+@subsection Terminology
+
+In this section we use certain abbreviations to define the types of the
+data saved in the snapshot.
+
+@table @code
+@item BYTE
+8 bit integer.
+@item WORD
+16 bit integer.  Saved with low-byte first, high-byte last.
+@item DWORD
+32 bit integer.  Saved with low-word first, then high-word.  Each word saved with its low-byte first.
+@item ARRAY
+Array of BYTE values.  Length depends on the description.
+@end table
+
+The tables for the single modules state the type, name and description
+of the data saved in the modules.  The data is saved in the order it is
+in the tables, so no offset is given.
+
+@node Module framework, CPU 6502 module, Module Terminology, Common Modules
+@subsection Module framework
+
+The VICE snapshot file starts with the magic string and includes the
+fileformat version number.
+
+@multitable @columnfractions .2 .3 .5
+@item Type
+@tab Name
+@tab Description
+@item 19 BYTE
+@tab MAGIC
+@tab "VICE Snapshot File\032", padded with 0
+@item BYTE
+@tab VMAJOR
+@tab fileformat major version number
+@item BYTE
+@tab VMINOR
+@tab fileformat minor version number
+@item 16 BYTE
+@tab MACHINENAME
+@tab Name of emulated machine, like "PET", "CBM-II", "VIC20", "C64" or "C128". zerobyte-padded.
+@item 13 BYTE
+@tab VERSION MAGIC
+@tab "VICE Version\032", padded with 0
+@item 4 BYTE
+@tab VERSION
+@tab Release version (major, minor, micro). Byte 4 is always zero.
+@item DWORD
+@tab SVNVERSION
+@tab SVN revision (or 0 if not available)
+@end multitable
+
+The file header is followed by a number of different snapshot modules.
+
+Each module has a header with the information given in the table below.
+The header includes two version numbers, VMAJOR and VMINOR.  In the past the
+idea was that modules with the same VMAJOR should be able to be exchanged. This
+however proved to be too difficult to maintain, and insanely hard to test for
+correctness, which is why now the emulator will reject the snapshot when it
+finds a module that is too old. @b{Because of this you should not use snapshots
+for permanent/long term storage.}
+
+@multitable @columnfractions .2 .3 .5
+@item Type
+@tab Name
+@tab Description
+@item 16 BYTE
+@tab MODULENAME
+@tab The name of the module in ASCII, padded with 0 to 16 byte.
+@item BYTE
+@tab VMAJOR
+@tab major version number
+@item BYTE
+@tab VMINOR
+@tab minor version number
+@item DWORD
+@tab SIZE
+@tab size of the module, including this header
+@end multitable
+
+@node Emulator modules, Common Modules, Snapshot format, Snapshot format
 @subsection Emulator modules
 
 This section lists the modules that are contained in each of the
@@ -19092,6 +20107,9 @@ The modules in the x128 emulator are:
 @item SID
 @tab 6581
 @tab The SID sound chip of the C64/C128
+@item VDC
+@tab 8563
+@tab The 80 column video chip of the C128
 @item ACIA1
 @tab 6551
 @tab An ACIA at $DE00 (optional)
@@ -19107,8 +20125,7 @@ Some of the modules are optional and are only saved if the specific
 feature is enabled at save-time.  If the module is found when restoring
 the state the optional features are enabled, and disabled otherwise.
 
-Not yet supported are the 80 column video chip, cartridges and
-RAM expansion unit.
+Not yet supported are cartridges and the RAM expansion unit.
 
 @node xvic modules, xpet modules, x128 modules, Emulator modules
 @subsubsection xvic modules
@@ -19251,8 +20268,8 @@ when the emulation is enabled during the writing of the snapshot.
 @tab *
 @end multitable
 
-@node Module formats,  , Emulator modules, Snapshot format
-@subsection Module formats
+@node Common Modules,  , Emulator modules, Snapshot format
+@subsection Common Modules
 
 This section shows the basic module framework and the contents of the
 different types of modules.
@@ -19286,89 +20303,9 @@ insanely hard to maintain.
 * C500 data module::
 @end menu
 
-@node Module Terminology, Module framework, Module formats, Module formats
-@subsubsection Terminology
+@node Module Terminology, Module framework, Common Modules, Common Modules
 
-In this section we use certain abbreviations to define the types of the
-data saved in the snapshot.
-
-@table @code
-@item BYTE
-8 bit integer.
-@item WORD
-16 bit integer.  Saved with low-byte first, high-byte last.
-@item DWORD
-32 bit integer.  Saved with low-word first, then high-word.  Each word saved with its low-byte first.
-@item ARRAY
-Array of BYTE values.  Length depends on the description.
-@end table
-
-The tables for the single modules state the type, name and description
-of the data saved in the modules.  The data is saved in the order it is
-in the tables, so no offset is given.
-
-@node Module framework, CPU 6502 module, Module Terminology, Module formats
-@subsubsection Module framework
-
-The VICE snapshot file starts with the magic string and includes the
-fileformat version number.
-
-@multitable @columnfractions .2 .3 .5
-@item Type
-@tab Name
-@tab Description
-@item 19 BYTE
-@tab MAGIC
-@tab "VICE Snapshot File\032", padded with 0
-@item BYTE
-@tab VMAJOR
-@tab fileformat major version number
-@item BYTE
-@tab VMINOR
-@tab fileformat minor version number
-@item 16 BYTE
-@tab MACHINENAME
-@tab Name of emulated machine, like "PET", "CBM-II", "VIC20", "C64" or "C128". zerobyte-padded.
-@item 13 BYTE
-@tab VERSION MAGIC
-@tab "VICE Version\032", padded with 0
-@item 4 BYTE
-@tab VERSION
-@tab Release version (major, minor, micro). Byte 4 is always zero.
-@item DWORD
-@tab SVNVERSION
-@tab SVN revision (or 0 if not available)
-@end multitable
-
-The file header is followed by a number of different snapshot modules.
-
-Each module has a header with the information given in the table below.
-The header includes two version numbers, VMAJOR and VMINOR.  In the past the
-idea was that modules with the same VMAJOR should be able to be exchanged. This
-however proved to be too difficult to maintain, and insanely hard to test for
-correctness, which is why now the emulator will reject the snapshot when it
-finds a module that is too old. @b{Because of this you should not use snapshots
-for permanent/long term storage.}
-
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item 16 BYTE
-@tab MODULENAME
-@tab The name of the module in ASCII, padded with 0 to 16 byte.
-@item BYTE
-@tab VMAJOR
-@tab major version number
-@item BYTE
-@tab VMINOR
-@tab minor version number
-@item DWORD
-@tab SIZE
-@tab size of the module, including this header
-@end multitable
-
-@node CPU 6502 module, CPU 6809 module, Module framework, Module formats
+@node CPU 6502 module, CPU 6809 module, Module framework, Common Modules
 @subsubsection CPU 6502 module
 
 This module saves the core 6502 state.  You will find a clock value
@@ -19376,50 +20313,12 @@ there.  All other modules save their own clock values relative to this
 value.  However, the drive modules save their clocks relative to their
 appropriate CPUs of course.
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item DWORD
-@tab CLK
-@tab the current CPU clock value.  All other clock values are relative to this.
-@item BYTE
-@tab AC
-@tab Accumulator
-@item BYTE
-@tab XR
-@tab X index register
-@item BYTE
-@tab YR
-@tab Y index register
-@item BYTE
-@tab SP
-@tab Stack Pointer
-@item WORD
-@tab PC
-@tab Programm Counter
-@item BYTE
-@tab ST
-@tab Status Registers
-@item DWORD
-@tab LASTOPCODE
-@tab ?
-@item DWORD
-@tab IRQCLK
-@tab absolute CLK when the IRQ line came active
-@item DOWRD
-@tab NMICLK
-@tab absolute CLK when the NMI line came active
-@item DWORD
-@tab ?
-@tab ?
-@item DWORD
-@tab ?
-@tab ?
-@end multitable
+@c @include CPU6502.snapshots.texi
+@include MAINC64CPU.snapshots.texi
 
+@include MAINVIC20CPU.snapshots.texi
 
-@node CPU 6809 module, CIA 6526 module, CPU 6502 module, Module formats
+@node CPU 6809 module, CIA 6526 module, CPU 6502 module, Common Modules
 @subsubsection CPU 6809 module
 
 This module saves the core 6809 state.  You will find a clock value
@@ -19427,244 +20326,40 @@ there.  All other modules save their own clock values relative to this
 value.  However, the drive modules save their clocks relative to their
 appropriate CPUs of course.
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item DWORD
-@tab CLK
-@tab the current CPU clock value.  All other clock values are relative to this.
-@item WORD
-@tab X
-@tab The X register
-@item WORD
-@tab Y
-@tab The Y register
-@item WORD
-@tab U
-@tab The U register
-@item WORD
-@tab PC
-@tab The Program Counter register
-@item BYTE
-@tab DP
-@tab The Direct Page register
-@item BYTE
-@tab CC
-@tab The Condition Code register
-@item BYTE
-@tab A
-@tab The A register
-@item BYTE
-@tab B
-@tab The B register
-@item
-@tab
-@tab The following are for 6309 compatibility:
-@item WORD
-@tab V
-@tab The V register
-@item BYTE
-@tab E
-@tab The E register
-@item BYTE
-@tab F
-@tab The F register
-@end multitable
+@include CPU6809.snapshots.texi
 
-@node CIA 6526 module, VIA 6522 module, CPU 6809 module, Module formats
+
+@c @node CPU 6809 module, CIA 6526 module, CPU 6502 module, Common Modules
+@subsubsection CPU 65816 module
+
+This module saves the core 65816 state.  You will find a clock value
+there.  All other modules save their own clock values relative to this
+value.  However, the drive modules save their clocks relative to their
+appropriate CPUs of course.
+
+@include MAIN65816CPU.snapshots.texi
+
+
+@node CIA 6526 module, VIA 6522 module, CPU 6809 module, Common Modules
 @subsubsection CIA module
 
 The CIA 6526 is an I/O port chip with 2 8-bit I/O ports, a shift register,
 two timers, a Time of Day clock and interrupts.
 
-Version numbers: Major 1, Minor 1.
+@include CIA.snapshots.texi
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item BYTE
-@tab ORA
-@tab Output register A
-@item BYTE
-@tab ORB
-@tab Output register B
-@item BYTE
-@tab DDRA
-@tab Data direction register A
-@item BYTE
-@tab DDRB
-@tab Data direction register B
-@item WORD
-@tab TAC
-@tab Timer A counter value
-@item WORD
-@tab TBC
-@tab Timer B counter value
-@item BYTE
-@tab TOD_TEN
-@tab Time of Day - current tenth of second
-@item BYTE
-@tab TOD_SEC
-@tab Time of Day - current seconds
-@item BYTE
-@tab TOD_MIN
-@tab Time of Day - current minutes
-@item BYTE
-@tab TOD_HR
-@tab Time of Day - current hours
-@item BYTE
-@tab SDR
-@tab contents of shift register
-@item BYTE
-@tab IER
-@tab mask of enabled interrupt masks
-@item BYTE
-@tab CRA
-@tab Control register A
-@item BYTE
-@tab CRB
-@tab Control register B
-@item WORD
-@tab TAL
-@tab Timer A latch value
-@item WORD
-@tab TBL
-@tab Timer B latch value
-@item BYTE
-@tab IFR
-@tab mask of currently active interrupts
-@item BYTE
-@tab PBSTATE
-@tab Bit 6/7 reflect the PB6/7 toggle bit state.  Bit 2/3 reflect the corresponding port bit state.
-@item BYTE
-@tab SRHBITS
-@tab number of half-bits to still shift in/out SDR
-@item BYTE
-@tab ALARM_TEN
-@tab Time of Day - alarm tenth of second
-@item BYTE
-@tab ALARM_SEC
-@tab Time of Day - alarm seconds
-@item BYTE
-@tab ALARM_MIN
-@tab Time of Day - alarm minutes
-@item BYTE
-@tab ALARM_HR
-@tab Time of Day - alarm hours
-@item BYTE
-@tab READICR
-@tab current clock minus the clock when ICR was read last plus 128.
-@item BYTE
-@tab TODLATCHED
-@tab Bit 0: 1= latched for reading, Bit 1: 2=stopped for writing
-@item BYTE
-@tab TODL_TEN
-@tab Time of Day - latched tenth of second
-@item BYTE
-@tab TODL_SEC
-@tab Time of Day - latched seconds
-@item BYTE
-@tab TODL_MIN
-@tab Time of Day - latched minutes
-@item BYTE
-@tab TODL_HR
-@tab Time of Day - latched hours
-@item DWORD
-@tab TOD_TICKS
-@tab clk ticks till next tenth of second
-@item --
-@tab --
-@tab The next items have been added in V1.1
-@item WORD
-@tab TASTATE
-@tab The state bits of the CIA timer A, according to ciatimer.h
-@item WORD
-@tab TBSTATE
-@tab The state bits of the CIA timer B, according to ciatimer.h
-@end multitable
 
-The last two items have been added in CIA snapshot version 1.1 due
-to the improved CIA emulation in the newer VICE versions.
-Some state bits correspond to the CIA state as described in the
-"A Software Model of the CIA 6526" document by Wolfgang Lorenz,
-some are delayed versions. For more read the source file
-@code{ciatimer.h}.
-
-@node VIA 6522 module, PIA 6520 module, CIA 6526 module, Module formats
+@node VIA 6522 module, PIA 6520 module, CIA 6526 module, Common Modules
 @subsubsection VIA module
 
 The VIA 6522 is the predecessor of the CIA and also an I/O port chip
 with 2 8-bit I/O ports, a shift register,
 two timers and interrupts.
 
-Version numbers: Major 1, Minor 0.
+@include VIA.snapshots.texi
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item BYTE
-@tab ORA
-@tab Output register A
-@item BYTE
-@tab DDRA
-@tab Data direction register A
-@item BYTE
-@tab ORB
-@tab Output register B
-@item BYTE
-@tab DDRB
-@tab Data direction register B
-@item WORD
-@tab T1L
-@tab Timer 1 Latch value
-@item WORD
-@tab T1C
-@tab Timer 1 counter value
-@item BYTE
-@tab T2L
-@tab Timer 2 latch (8 bit as only lower byte is used)
-@item WORD
-@tab T2C
-@tab Timer 2 counter value
-@item BYTE
-@tab RUNFL
-@tab bit 7: timer 1 will generate IRQ on underflow; bit 6: timer 2 will generate IRQ on underflow
-@item BYTE
-@tab SR
-@tab Shift register value
-@item BYTE
-@tab ACR
-@tab Auxiliary control register
-@item BYTE
-@tab PCR
-@tab Peripheral control register
-@item BYTE
-@tab IFR
-@tab active interrupts
-@item BYTE
-@tab IER
-@tab interrupt mask
-@item BYTE
-@tab PB7
-@tab bit 7 = pb7 state
-@item BYTE
-@tab SRHBITS
-@tab number of half-bits to shift out on SR
-@item BYTE
-@tab CABSTATE
-@tab bit 7: state of CA2 pin, bit 6: state of CB2 pin
-@item BYTE
-@tab ILA
-@tab Port A Input Latch (see ACR bit 0)
-@item BYTE
-@tab ILB
-@tab Port B Input Latch (see ACR bit 1)
-@end multitable
 
-@node PIA 6520 module, TPI 6525 module, VIA 6522 module, Module formats
+@node PIA 6520 module, TPI 6525 module, VIA 6522 module, Common Modules
 @subsubsection PIA module
 
 The PIA 6520 is a chip with two I/O ports (Parallel Interface Adapter)
@@ -19672,129 +20367,38 @@ and four additional handshake lines.  The chip is pretty the same for
 Port A and B, only that Port A implements handshake on read operation
 and port B on write operation.
 
-Version numbers: Major 1, Minor 0.
+@include PIA.snapshots.texi
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item UBYTE
-@tab ORA
-@tab Output register A
-@item UBYTE
-@tab DDRA
-@tab Data Direction Register A
-@item UBYTE
-@tab CTRLA
-@tab Control Register A
-@item UBYTE
-@tab ORB
-@tab Output register B
-@item UBYTE
-@tab DDRB
-@tab Data Direction Register B
-@item UBYTE
-@tab CTRLB
-@tab Control Register B
-@item UBYTE
-@tab CABSTATE
-@tab Bit 7 = state of CA2, Bit 6 = state of CB2
-@end multitable
 
-@node TPI 6525 module, RIOT 6532 module, PIA 6520 module, Module formats
+@node TPI 6525 module, RIOT 6532 module, PIA 6520 module, Common Modules
 @subsubsection TPI module
 
 The TPI 6525 is a chip with three I/O ports (Tri-Port-Interface).  One of
 the ports can double as an interrupt prioritizer.  Therefore we also have
 to save the states of the interrupt stack etc.
 
-Version numbers: Major 1, Minor 0.
+@include TPI.snapshots.texi
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item BYTE
-@tab PRA
-@tab Port A output register
-@item BYTE
-@tab PRB
-@tab Port B output register
-@item BYTE
-@tab PRC
-@tab Port C output register (doubles as IRQ latch register)
-@item BYTE
-@tab DDRA
-@tab Port A data direction register
-@item BYTE
-@tab DDRB
-@tab Port B data direction register
-@item BYTE
-@tab DDRC
-@tab Port C data direction register (doubles as IRQ mask register)
-@item BYTE
-@tab CR
-@tab Control Register
-@item BYTE
-@tab AIR
-@tab Active interrupt register
-@item BYTE
-@tab STACK
-@tab Interrupt stack - the interrupt bits that are not (yet) served.
-@item BYTE
-@tab CABSTATE
-@tab State of CA/CB pins.  Bit 7 = state of CA, Bit 6 = state of CB
-@end multitable
 
-@node RIOT 6532 module, SID 6581 module, TPI 6525 module, Module formats
+@node RIOT 6532 module, SID 6581 module, TPI 6525 module, Common Modules
 @subsubsection RIOT module
 
 The RIOT 6532 is a chip with two I/O ports, some RAM and a Timer.
 The chip contains 128 byte RAM, but the RAM is not saved in the
 RIOT snapshot, but in the memory section.
 
-Version numbers: Major 0, Minor 0.
+@include RIOT.snapshots.texi
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item BYTE
-@tab ORA
-@tab Port A output register
-@item BYTE
-@tab DDRA
-@tab Port A data direction register
-@item BYTE
-@tab ORB
-@tab Port B output register
-@item BYTE
-@tab DDRB
-@tab Port B data direction register
-@item BYTE
-@tab EDGECTRL
-@tab Bit 0/1: A0/A1 address bits written to edgecontrol registers
-@item BYTE
-@tab IRQFL
-@tab Bit 6/7: A6/A7 IRQ flag register. Bit 0: state of the IRQ line (0=inactive, 1=active)
-@item BYTE
-@tab N
-@tab timer value
-@item WORD
-@tab DIVIDER
-@tab Pre-scale divider value (1, 8, 64, or 1024)
-@item WORD
-@tab REST
-@tab cycles since the last counter change
-@item BYTE
-@tab IRQEN
-@tab Bit 0: 0= timer IRQ disabled, 1= timer IRQ enabled
-@end multitable
 
-@node SID 6581 module, ACIA 6551 module, RIOT 6532 module, Module formats
+@node SID 6581 module, ACIA 6551 module, RIOT 6532 module, Common Modules
 @subsubsection SID module
 
-@node ACIA 6551 module, VIC-I module, SID 6581 module, Module formats
+@include SID.snapshots.texi
+
+@include SIDRESID.snapshots.texi
+
+
+@node ACIA 6551 module, VIC-I module, SID 6581 module, Common Modules
 @subsubsection ACIA module
 
 The ACIA 6551 is an RS232 interface chip.  VICE emulates RS232 connections
@@ -19804,157 +20408,44 @@ The state of the ACIA however is restored if possible.  I.e. if a connection
 is already open when restoring the snapshot, this connection is used
 instead.  If no connection is open, a carrier/DTR drop is emulated.
 
-Version numbers: Major 1, Minor 0.
+@include ACIA.snapshots.texi
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item BYTE
-@tab TDR
-@tab Transmit Data Register
-@item BYTE
-@tab RDR
-@tab Receiver Data Register
-@item BYTE
-@tab SR
-@tab Status Register
-@item BYTE
-@tab CMD
-@tab Command Register
-@item BYTE
-@tab CTRL
-@tab Ctrl Register
-@item BYTE
-@tab INTX
-@tab 0 = no data to tx; 1 = Data is being transmitted; 2 = Data is being transmitted while data in TDR waiting to be put to internal transmit register
-@item DWORD
-@tab TICKS
-@tab Clock ticks till the next TDR empty interrupt
-@end multitable
 
-@node VIC-I module, VIC-II module, ACIA 6551 module, Module formats
+@node VIC-I module, VIC-II module, ACIA 6551 module, Common Modules
 @subsubsection VIC-I module
 
 @c FIXME: add description
 
-@node VIC-II module, CRTC module, VIC-I module, Module formats
+@include VIC-I.snapshots.texi
+
+
+@node VIC-II module, CRTC module, VIC-I module, Common Modules
 @subsubsection VIC-II module
 
 @c FIXME: add description
 
-@node CRTC module, C64 memory module, VIC-II module, Module formats
+@include VIC-II.snapshots.texi
+
+@include VIC-IISC.snapshots.texi
+
+@include DTVVIC.snapshots.texi
+
+
+@c @node CRTC module, C64 memory module, VIC-II module, Common Modules
+@subsubsection TED module
+
+@c FIXME: add description
+
+@include TED.snapshots.texi
+
+
+@node CRTC module, C64 memory module, VIC-II module, Common Modules
 @subsubsection CRTC module
 
-Version numbers: Major 1, Minor 1.
+@c FIXME: add description
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item
-@tab
-@tab Hardware options
-@item WORD
-@tab VADDR_MASK
-@tab Mask of the address bits valid when accessing the video memory
-@item WORD
-@tab VADDR_CHARSWITCH
-@tab If one bit in the video address is used to switch the character generator, it is masked here.
-@item WORD
-@tab VADDR_CHAROFFSET
-@tab The offset in characters in the character generator that CHARSWITCH switches.
-@item WORD
-@tab VADDR_REVSWITCH
-@tab If one bit in the video address inverts the screen, it is masked here.
-@item WORD
-@tab CHARGEN_MASK
-@tab size of character generator in byte - 1
-@item WORD
-@tab CHARGEN_OFFSET
-@tab offset given by external circuitry
-@item BYTE
-@tab HW_CURSOR
-@tab external hardware cursor circuitry enabled
-@item BYTE
-@tab HW_COLS
-@tab number of displayed columns during one character clock cycle
-@item BYTE
-@tab HW_BLANK
-@tab set if the hardware blank feature is available
-@item
-@tab
-@tab CRTC register
-@item 20 BYTE
-@tab REGISTERS
-@tab register DUMP of the CRTC registers 0-19.
-@item
-@tab
-@tab CRTC internal registers
-@item BYTE
-@tab REGNO
-@tab The current index in the CRTC register file
-@item BYTE
-@tab CHAR
-@tab The current cycle within the current rasterline
-@item BYTE
-@tab CHARLINE
-@tab The current character line
-@item BYTE
-@tab YCOUNTER
-@tab The current rasterline in the character
-@item BYTE
-@tab CRSRCNT
-@tab Framecounter for the blinking cursor
-@item BYTE
-@tab CRSRSTATE
-@tab if set the hardware cursor is visible
-@item BYTE
-@tab CRSRLINES
-@tab set if ycounter is within the active cursor rasterlines for a char
-@item WORD
-@tab CHARGEN_REL
-@tab relative base of currently used character generator in ROM (in byte)
-@item WORD
-@tab SCREEN_REL
-@tab screen address to load the counter at the beginning of the next rasterline
-@item WORD
-@tab VSYNC
-@tab number of rasterlines left within vsync; 0 = not in vsync
-@item BYTE
-@tab VENABLE
-@tab vertical enable flipflop; 1= display, 0= blank.
-@item
-@tab
-@tab (VICE-dependent?) variables
-@item WORD
-@tab SCREEN_WIDTH
-@tab width of the current display window
-@item WORD
-@tab SCREEN_HEIGHT
-@tab height of the current display window
-@item WORD
-@tab SCREEN_XOFFSET
-@tab x position where the first character in a line starts in the window@dots{}
-@item WORD
-@tab HJITTER
-@tab @dots{}but only after adding this jitter
-@item WORD
-@tab SCREEN_YOFFSET
-@tab x position where the first character in a line starts in the window@dots{}
-@item WORD
-@tab FRAMELINES
-@tab expected number of rasterlines for the current frame
-@item WORD
-@tab CURRENT_LINE
-@tab current rasterline as seen from the CRTC
-@item
-@tab
-@tab This value has been added in module version V1.1
-@item BYTE
-@tab FLAG
-@tab Bit 0: If 1 then bit in VADDR_REVSWITCH must be set for reverse; if 0 then bit must be cleared for reverse.
-@end multitable
+@include CRTC.snapshots.texi
+
 
 Here is the reference for the previous CRTC snapshot module. It is outdated
 and will not be read by this and later versions of VICE.
@@ -19985,7 +20476,8 @@ Version numbers: Major 0, Minor 0.
 @tab Hardware cursor: Bits 0-3: frame counter till next crsr line toggle. Bit 7: 1= cursor line active
 @end multitable
 
-@node C64 memory module, C128 memory module, CRTC module, Module formats
+
+@node C64 memory module, C128 memory module, CRTC module, Common Modules
 @subsubsection C64 memory module
 
 The C64 memory module actually consists of two modules.  The "C64MEM" module
@@ -19996,49 +20488,20 @@ The size of the C64 memory modules differs with each different memory
 configuration. The RAM configuration is saved in the snapshot, and
 restored when the snapshot is loaded.
 
-Version numbers: Major 0, Minor 0
+@include C64MEM.snapshots.texi
 
-@b{The C64MEM module}
+@include C64ROM.snapshots.texi
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item BYTE
-@tab CPUDATA
-@tab CPU port data byte
-@item BYTE
-@tab CPUDIR
-@tab CPU port direction byte
-@item BYTE
-@tab EXROM
-@tab state of the EXROM line (?)
-@item BYTE
-@tab GAME
-@tab state of the GAME line (?)
-@item ARRAY
-@tab RAM
-@tab 64KiB RAM dump
-@end multitable
+@include C64SCPUMEM.snapshots.texi
 
-@b{The C64ROM module}
+@include C64SCPUROM.snapshots.texi
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item ARRAY
-@tab KERNAL
-@tab 8KiB dump of the kernal ROM
-@item ARRAY
-@tab BASIC
-@tab 8KiB dump of the basic ROM
-@item ARRAY
-@tab CHARGEN
-@tab 4KiB dump of the chargen ROM
-@end multitable
+@include C64DTVMEM.snapshots.texi
 
-@node C128 memory module, VIC20 memory module, C64 memory module, Module formats
+@include C64DTVROM.snapshots.texi
+
+
+@node C128 memory module, VIC20 memory module, C64 memory module, Common Modules
 @subsubsection C128 memory module
 
 The C128 memory module actually consists of two modules.  The "C128MEM" module
@@ -20050,43 +20513,12 @@ configuration. The RAM configuration is saved in the snapshot, and
 restored when the snapshot is loaded. The attached cartridges are
 also restored upon load if they have been saved in the snapshot.
 
-Version numbers: Major 0, Minor 0
+@include C128MEM.snapshots.texi
 
-@b{The C128MEM module}
+@include C128ROM.snapshots.texi
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item 12 BYTE
-@tab MMU
-@tab dump of the 12 MMU registers
-@item ARRAY
-@tab RAM
-@tab 128KiB RAM dump banks 0 and 1
-@end multitable
 
-@b{The C128ROM module}
-
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item ARRAY
-@tab KERNAL
-@tab 8KiB dump of the kernal ROM
-@item ARRAY
-@tab BASIC
-@tab 32KiB dump of the basic ROM
-@item ARRAY
-@tab EDITOR
-@tab 4KiB dump of the editor ROM
-@item ARRAY
-@tab 4KiB CHARGEN
-@tab dump of the chargen ROM
-@end multitable
-
-@node VIC20 memory module, PET memory module, C128 memory module, Module formats
+@node VIC20 memory module, PET memory module, C128 memory module, Common Modules
 @subsubsection VIC20 memory module
 
 The VIC20 memory module actually consists of two modules.  The "VIC20MEM" module
@@ -20098,90 +20530,19 @@ configuration. The RAM configuration is saved in the snapshot, and
 restored when the snapshot is loaded. The attached cartridges are
 also restored upon load if they have been saved in the snapshot.
 
-@b{The VIC20MEM module}
+@include VIC20MEM.snapshots.texi
 
-Version numbers: Major 1, Minor 0
+@include VIC20ROM.snapshots.texi
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item BYTE
-@tab CONFIG
-@tab Configuration register.  Bits 0,1,2,3,5 reflect if the corresponding memory block is RAM (bit=1) or not (bit=0).
-@item ARRAY
-@tab RAM0
-@tab 1KiB RAM dump $0000-$03ff
-@item ARRAY
-@tab RAM1
-@tab 4KiB RAM dump $1000-$1fff
-@item ARRAY
-@tab COLORRAM
-@tab 2KiB Color RAM, $9400-$9bff
-@item ARRAY
-@tab BLK0
-@tab if CONFIG & 1 then: 3KiB RAM dump $0400-$0fff
-@item ARRAY
-@tab BLK1
-@tab if CONFIG & 2 then: 8KiB RAM dump $2000-$3fff
-@item ARRAY
-@tab BLK2
-@tab if CONFIG & 4 then: 8KiB RAM dump $4000-$5fff
-@item ARRAY
-@tab BLK3
-@tab if CONFIG & 8 then: 8KiB RAM dump $6000-$7fff
-@item ARRAY
-@tab BLK5
-@tab if CONFIG & 32 then: 8KiB RAM dump $a000-$bfff
-@end multitable
+@c @node VIC20 memory module, PET memory module, C128 memory module, Common Modules
+@subsubsection Plus4 memory module
 
-@b{The VIC20ROM module}
+@include PLUS4MEM.snapshots.texi
 
-Version numbers: Major 1, Minor 1
+@include PLUS4ROM.snapshots.texi
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item BYTE
-@tab CONFIG
-@tab Bit 0: 1= ROM block $2*** enabled.  Bit 1: 1= ROM block $3*** enabled. Bit 2: 1= ROM block $4*** enabled.  Bit 3: 1= ROM block $5*** enabled. Bit 4: 1= ROM block $6*** enabled. Bit 5: 1= ROM block $7*** enabled. Bit 6: 1= ROM block $A*** enabled. Bit 7: 1= ROM block $B*** enabled.
-@item ARRAY
-@tab KERNAL
-@tab 8KiB KERNAL ROM image $e000-$ffff
-@item ARRAY
-@tab BASIC
-@tab 16KiB BASIC ROM image $c000-$dfff
-@item ARRAY
-@tab CHARGEN
-@tab 4KiB CHARGEN ROM image
-@item ARRAY
-@tab BLK1A
-@tab 4KiB ROM image $2*** (if CONFIG & 1)
-@item ARRAY
-@tab BLK1B
-@tab 4KiB ROM image $3*** (if CONFIG & 2)
-@item ARRAY
-@tab BLK3A
-@tab 4KiB ROM image $6*** (if CONFIG & 16)
-@item ARRAY
-@tab BLK3B
-@tab 4KiB ROM image $7*** (if CONFIG & 32)
-@item ARRAY
-@tab BLK5A
-@tab 4KiB ROM image $A*** (if CONFIG & 64)
-@item ARRAY
-@tab BLK5B
-@tab 4KiB ROM image $B*** (if CONFIG & 128)
-@item ARRAY
-@tab BLK2A
-@tab 4KiB ROM image $4*** (if CONFIG & 4; added in V1.1)
-@item ARRAY
-@tab BLK2B
-@tab 4KiB ROM image $5*** (if CONFIG & 8; added in V1.1)
-@end multitable
 
-@node PET memory module, CBM-II memory module, VIC20 memory module, Module formats
+@node PET memory module, CBM-II memory module, VIC20 memory module, Common Modules
 @subsubsection PET memory module
 
 The PET memory module actually consists of three modules.  The "PETMEM" module
@@ -20194,71 +20555,6 @@ The size of the PET memory modules differs with each different memory
 configuration.  The RAM configuration is saved in the snapshot, and
 restored when the snapshot is loaded.
 
-@b{The PETMEM module}
-
-Version numbers: Major 1, Minor 3
-
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item BYTE
-@tab CONFIG
-@tab Configuration value. Bits 0-3: 0= 40 col PET without CRTC; 1= 40 col PET with CRTC; 2 = 80 col PET (with CRTC); 3= SuperPET; 4= 8096; 5= 8296. Bit 6: 1= RAM at $9***. Bit 7: 1= RAM at $A***.
-@item BYTE
-@tab KEYBOARD
-@tab Keyboard type. 0= UK business; 1= Graphics; 2= German business
-@item BYTE
-@tab MEMSIZE
-@tab memory size of low 32KiB in k (possible values 4, 8, 16, 32)
-@item BYTE
-@tab CONF8X96
-@tab Value of the 8x96 configuration register
-@item BYTE
-@tab SUPERPET
-@tab SuperPET config. Bit 0: 1= $9*** RAM enabled. Bit 1: 1= RAM write protected. Bit 2: 1= CTRL register write protected. Bit 3: 0= DIAG pin active. Bits 4-7: RAM block in use.
-@item ARRAY
-@tab RAM
-@tab 4-32KiB RAM (not 8296, size depends on MEMSIZE)
-@item ARRAY
-@tab VRAM
-@tab 2/4KiB RAM (not 8296, size depends on CONFIG)
-@item ARRAY
-@tab EXTRAM
-@tab 64KiB expansion RAM (SuperPET and 8096 only)
-@item ARRAY
-@tab RAM
-@tab 128KiB RAM (8296 only)
-@item --
-@tab --
-@tab The following item has been added in V1.1
-@item BYTE
-@tab POSITIONAL
-@tab bit 0=0 = symbolic keyboard mapping, bit 0=1 = positional mapping.
-@item --
-@tab --
-@tab The following item has been added in V1.2
-@item BYTE
-@tab EOIBLANK
-@tab bit 0=0 = EOI does not blank screen, bit 0=1 = EOI blanks screen.
-@item --
-@tab --
-@tab The following items have been added in V1.3
-@item WORD
-@tab CPU_SWITCH
-@tab 6502 / 6809 / PROG
-@item BYTE
-@tab VAL, PREVODD, WANTODD
-@tab 6702 dongle state information
-@item WORD[8]
-@tab SHIFT
-@item BYTE
-@tab SuperPET config 2
-@tab Extra bits due to the Super-OS-9 MMU. Bit 5: FIRQ disabled. Bit 6:
-expansion memory in OS-9 flat mode.
-
-@end multitable
-
 The POSITIONAL item has been added in PETMEM snapshot version 1.1. It is
 ignored by earlier restore routines (V1.0) and the V1.1 restore routines
 do not change the current setting when reading a V1.0 snapshot.
@@ -20269,54 +20565,10 @@ resource.
 
 In V1.3 the state for SuperPET has been added.
 
-@b{The PETROM module}
+@include PETMEM.snapshots.texi
 
-Version numbers: Major 1, Minor 1
+@include PETROM.snapshots.texi
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item BYTE
-@tab CONFIG
-@tab Bit 0: 1= $9*** ROM included. Bit 1: 1= $A*** ROM included. Bit 2: 1= $B*** ROM included. Bit 3: 1= $e900-$efff ROM included. Bit 4: 1= SuperPET ROMs included.
-@item ARRAY
-@tab KERNAL
-@tab 4KiB KERNAL ROM image $f000-$ffff
-@item ARRAY
-@tab EDITOR
-@tab 2KiB EDITOR ROM image $e000-$e7ff
-@item ARRAY
-@tab CHARGEN
-@tab 2KiB CHARGEN ROM image
-@item ARRAY
-@tab ROM9
-@tab 4KiB $9*** ROM image (if CONFIG & 1)
-@item ARRAY
-@tab ROMA
-@tab 4KiB $A*** ROM image (if CONFIG & 2)
-@item ARRAY
-@tab ROMB
-@tab 4KiB $B*** ROM image (if CONFIG & 4)
-@item ARRAY
-@tab ROMC
-@tab 4KiB $C*** ROM image
-@item ARRAY
-@tab ROMD
-@tab 4KiB $D*** ROM image
-@item ARRAY
-@tab ROME9
-@tab 7 blocks $e900-$efff ROM image (if CONFIG & 8)
-@item --
-@tab --
-@tab The following items have been added in V1.1
-@item ROM6809
-@tab ROM6809
-@tab 24KiB $A000-$FFFF ROM   (if CONFIG & 16)
-@item ARRAY
-@tab CHARGEN(2)
-@tab upper half of CHARGEN (if CONFIG & 16)
-@end multitable
 
 @b{The PETDWW module}
 
@@ -20325,19 +20577,12 @@ PETDWWPIA module, and a DWWMEM module.
 
 The former has the same format as the PIA1.
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item WORD
-@tab SIZE
-@tab The size of the memory dump that follows, or 0 if DWW disabled.
-@item ARRAY
-@tab MEM
-@tab The memory in the DWW card, SIZE bytes.
-@end multitable
+@include DWWMEM.snapshots.texi
 
-@node CBM-II memory module, C500 data module, PET memory module, Module formats
+@c @include PETDWWPIA.snapshots.texi
+
+
+@node CBM-II memory module, C500 data module, PET memory module, Common Modules
 @subsubsection CBM-II memory module
 
 The CBM-II memory module actually consists of two modules.  The
@@ -20348,57 +20593,8 @@ The size of the CBM-II memory modules differs with each different memory
 configuration.  The RAM configuration is saved in the snapshot, and
 restored when the snapshot is loaded.
 
-Version numbers: Major 1, Minor 0
+@include CBM2MEM.snapshots.texi
 
-@b{The CBM2MEM module}
-
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item UBYTE
-@tab MEMSIZE
-@tab Memory size in 128KiB blocks (1=128KiB, 2=256KiB, 4=512KiB, 8=1024KiB)
-@item UBYTE
-@tab CONFIG
-@tab Bit 0 = $f0800-$f0fff RAM, Bit 1 = $f1000-$f1fff RAM, Bit 2 = $f2000-$f3fff RAM, Bit 3 = $f4000-$f5fff RAM, Bit 4 = $f6000-$f7fff RAM, Bit 5 = $fc000-$fcfff RAM, Bit 6 = is a C500
-@item UBYTE
-@tab HWCONFIG
-@tab Bit 0/1: model line configuration
-@item UBYTE
-@tab EXECBANK
-@tab CPUs execution bank register
-@item UBYTE
-@tab INDBANK
-@tab CPUs indirection bank register
-@item ARRAY
-@tab SYSRAM
-@tab 2KiB system RAM $f0000-$f07ff
-@item ARRAY
-@tab VIDEO
-@tab 2KiB video RAM $fd000-$fd7ff
-@item ARRAY
-@tab RAM
-@tab RAM dump, size according to MEMSIZE
-@item ARRAY
-@tab RAM08
-@tab if memsize < 1MiB and CONFIG & 1 : 2KiB RAM $f0800-$f0fff
-@item ARRAY
-@tab RAM1
-@tab if memsize < 1MiB and CONFIG & 2 : 4KiB RAM $f1000-$f1fff
-@item ARRAY
-@tab RAM2
-@tab if memsize < 1MiB and CONFIG & 4 : 8KiB RAM $f2000-$f3fff
-@item ARRAY
-@tab RAM4
-@tab if memsize < 1MiB and CONFIG & 8 : 8KiB RAM $f4000-$f5fff
-@item ARRAY
-@tab RAM6
-@tab if memsize < 1MiB and CONFIG & 16 : 8KiB RAM $f6000-$f7fff
-@item ARRAY
-@tab RAMC
-@tab if memsize < 1MiB and CONFIG & 32 : 4KiB RAM $fc000-$fcfff
-@end multitable
 
 The RAM* arrays are only saved if the RAM itself is less than 1MiB.
 If the memory size is 1MiB then those areas are taken from the
@@ -20408,56 +20604,23 @@ The memory array starts at $10000 if the memory size is less than 512KiB,
 or at $00000 if 512KiB or more. In case of a C510, then the memory array
 also always starts at $00000.
 
-@b{The CBM2ROM module}
+@include CBM2ROM.snapshots.texi
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item UBYTE
-@tab CONFIG
-@tab Bit 1: 1= $1*** ROM image included. Bit 2: 1= $2000-$3fff ROM image included. Bit 3: 1= $4000-$5fff ROM image included. Bit 4: 1= $6000-$7fff ROM image included. Bit 5: 1= chargen ROM is VIC-II chargen, 0= CRTC chargen.
-@item ARRAY
-@tab KERNAL
-@tab 8 KERNAL ROM image ($e000-$efff)
-@item ARRAY
-@tab BASIC
-@tab BASIC ROM image ($8000-$bfff)
-@item ARRAY
-@tab CHARGEN
-@tab 4KiB CHARGEN ROM image
-@item ARRAY
-@tab ROM1
-@tab 4KiB cartridge ROM image for $1*** (if CONFIG & 2)
-@item ARRAY
-@tab ROM2
-@tab 8KiB cartridge ROM image for $2000-$3fff (if CONFIG & 4)
-@item ARRAY
-@tab ROM4
-@tab 8KiB cartridge ROM image for $4000-$5fff (if CONFIG & 8)
-@item ARRAY
-@tab ROM6
-@tab 8KiB cartridge ROM image for $6000-$7fff (if CONFIG & 16)
-@end multitable
 
-@node C500 data module,  ,CBM-II memory module, Module formats
+
+@node C500 data module,  ,CBM-II memory module, Common Modules
 @subsubsection C500 data module
 
 The C500 data module contains simple state information not already saved
 in the other modules.
 
-Version numbers: Major 0, Minor 0
+@include C500DATA.snapshots.texi
 
-@b{The C500DATA module}
 
-@multitable @columnfractions .1 .4 .5
-@item Type
-@tab Name
-@tab Description
-@item DWORD
-@tab IRQCLK
-@tab CPU clock ticks till next 50Hz IRQ
-@end multitable
+@c @node FIXME
+@subsection other modules
+
+@include snapshots.texi
 
 @c -----------------------------------------------------------------
 @node Media images
@@ -21034,6 +21197,29 @@ bank. If a bank is not completely filled (ROM banks for example)
 normally the @code{ram} bank is used where the bank has holes.
 The @code{cpu} bank uses the bank currently used by the CPU.
 
+Cartridges and internal expansions that hold memory which is not always
+visible in the CPU address space (for example RAM behind an I/O window
+or a paged ROM that exposes only one bank at a time) may register
+additional bank arrays.  Each registered region is shown as a named
+group of 64KiB banks (e.g. @code{XX00}--@code{XXNN}); the prefix
+and bank count come from the cartridge.  A cartridge with separate ROM
+and RAM regions registers two such groups.
+
+Bank groups registered by cartridges:
+
+@table @code
+@item reu00-NN
+REU RAM.
+@item geo00-NN
+GEORAM RAM.
+@item mmcrf00-07, mmcrr00-07
+MMC Replay flash ROM and RAM.
+@item rrf00-01, rrr00
+Retro Replay flash ROM and RAM.
+@item efl00-07, efh00-07
+EasyFlash low and high flash chips.
+@end table
+
 @item cpuhistory [<count>] [c:] [8:] [9:] [10:] [11:]
 @itemx chis [<count>] [c:] [8:] [9:] [10:] [11:]
 Show <count> last executed commands on up to five devices.
@@ -21059,6 +21245,11 @@ or log output in real time.
 Display i/o registers. Invoking without an address shows a dump of
 the entire io range, if an address is given then details for the
 chip at the respective (base-)address are displayed (if available).
+
+@item jpdb <port> [<value>]
+Set the value to be used with the "Joystick port I/O simulation". Note that the value
+is the raw value as read from the I/O port, ie "active" lines are zero. When no value
+is provided, the command shows the currently used value.
 
 @item next [<count>]
 @itemx n [<count>]
@@ -21091,6 +21282,11 @@ Print the CPU cycle counter of the current device. 'reset' sets the counter to 0
 @item undump "<filename>"
 Read a snapshot of the machine from the file specified.
 
+@item updb [<value>]
+Set the value to be used with the "User port I/O simulation". Note that the value
+is the raw value as read from the I/O port, ie "active" lines are zero. When no value
+is provided, the command shows the currently used value.
+
 @item warp [on|off|toggle]
 Turn warp mode on or off. If the argument is 'toggle' then the current mode
 is toggled. When no argument is given the current mode is displayed.
@@ -21109,6 +21305,48 @@ Print out list of attached expansion port devices.
 @item keybuf <string>
 Put the specified string into the keyboard buffer. Note that you can specify
 specific keycodes by using C-style escaped hexcodes ("\x0a").
+
+@item keymatrix [<row> <col> [<frames>|on|off|toggle]]
+@itemx keymatrix restore [<frames>|on|off|toggle]
+@itemx keymatrix clear
+@itemx km ...
+Press or release a key directly in the emulated keyboard matrix. Unlike
+@code{keybuf} this also works for programs that scan the keyboard themselves
+instead of using the KERNAL. @code{<row>} and @code{<col>} select the
+position in the matrix as used by the keyboard map files (see @ref{Keymap
+files}); on the C128 rows 8-10 are the extra keys scanned through the
+VIC-IIe (K0-K2).
+
+The key stays pressed until it is released with @code{off} or
+@code{clear}. If @code{<frames>} is given it is released again
+automatically after that many frames, counted at the end of each frame.
+@code{toggle} inverts the current state of the key. @code{restore} does the
+same for the RESTORE key (on machines that have one). @code{clear} releases
+all keys pressed with this command.
+
+Keys pressed this way are kept apart from the host keyboard: they are
+pressed immediately, without the small random delay applied to host key
+presses, and are neither pressed nor released by host key events. Without
+arguments the current matrix is shown, with @code{#} marking keys pressed
+by this command and @code{*} keys pressed on the host keyboard.
+
+Note that like all numbers in the monitor, @code{<frames>} uses the current
+radix, so @code{keymatrix 1 4 +50} presses the key for 50 frames, while
+@code{keymatrix 1 4 50} presses it for 80 frames when the radix is
+hexadecimal (the default).
+
+@item joystick [<port> <value> [<frames>]]
+@itemx joystick clear
+@itemx joy ...
+Set the value of a joystick port. The value is ORed into the value of the
+host joystick and uses the bits 1 = up, 2 = down, 4 = left, 8 = right,
+$10 = fire and $20-$800 = fire 2-8. Port 1 is control port 1; the
+additional ports (for example of userport joystick adapters) are numbered
+as in the joystick settings. The value is kept until it is changed or
+cleared with @code{joystick clear}, or for @code{<frames>} frames if
+given. Like @code{keymatrix}, this works without delay and independently
+of the host joystick. Note that the port must have a joystick device
+attached. Without arguments the current values of all ports are shown.
 
 
 @end table
@@ -21966,6 +22204,7 @@ mentioned above.
 * MON_CMD_ADVANCE_INSTRUCTIONS::
 * MON_CMD_KEYBOARD_FEED::
 * MON_CMD_EXECUTE_UNTIL_RETURN::
+* MON_CMD_KEYMATRIX_SET::
 * MON_CMD_PING::
 * MON_CMD_BANKS_AVAILABLE::
 * MON_CMD_REGISTERS_AVAILABLE::
@@ -21974,6 +22213,7 @@ mentioned above.
 * MON_CMD_CPUHISTORY_GET::
 * MON_CMD_PALETTE_GET::
 * MON_CMD_JOYPORT_SET::
+* MON_CMD_JOYSTICK_SET::
 * MON_CMD_USERPORT_SET::
 * MON_CMD_EXIT::
 * MON_CMD_QUIT::
@@ -22627,6 +22867,45 @@ Currently empty.
 @end example
 @*
 
+@node MON_CMD_KEYMATRIX_SET
+@subsection Keymatrix set (0x74)
+
+Press or release a key in the keyboard matrix.
+
+This command is the same as "keymatrix" in the text monitor.
+
+Minimum VICE version: 3.11
+
+Command body:
+
+@example
+RW | CL | ST | FR FR
+@end example
+@*
+
+@table @strong
+@item RW: 1 byte: Row in the keyboard matrix, or 0xff for the RESTORE key
+
+@item CL: 1 byte: Column in the keyboard matrix (ignored for RESTORE)
+
+@item ST: 1 byte: State
+0x00: released, 0x01: pressed
+
+@item FR: 2 bytes: Release the key again after this many frames, 0 keeps it pressed
+
+@end table
+
+Response type:
+
+0x74: MON_RESPONSE_KEYMATRIX_SET
+
+Response body:
+
+@example
+Currently empty.
+@end example
+@*
+
 @node MON_CMD_PING
 @subsection Ping (0x81)
 
@@ -22806,8 +23085,10 @@ FL FL FL FL | DW DW | DH DH | XO XO | YO YO | IW IW | IH IH | BP |
 @*
 
 @table @strong
-@item FL: 4 bytes: Length of the fields before the display buffer
+@item FL: 4 bytes: Length of the fields before the display buffer (DW...BP)
+@end table
 
+@table @strong
 @item DW: 2 bytes: Debug width of display buffer (uncropped)
 The largest width the screen gets.
 
@@ -22825,11 +23106,12 @@ Y offset to the inner part of the screen.
 @item IH: 2 bytes: Height of the inner part of the screen.
 
 @item BP: 1 byte: Bits per pixel of display buffer, 8
+@end table
 
+@table @strong
 @item BL: 4 bytes: Length of display buffer
 
 @item BD: BL bytes: Display buffer data
-
 @end table
 
 @node MON_CMD_VICE_INFO
@@ -23053,6 +23335,45 @@ PN PN | PV PV
 Response type:
 
 0xa2: MON_RESPONSE_JOYPORT_SET
+
+Response body:
+
+@example
+Currently empty.
+@end example
+@*
+
+@node MON_CMD_JOYSTICK_SET
+@subsection Joystick set (0xa3)
+
+Set the joystick value of a port, which is ORed into the value of the host
+joystick. Unlike the joyport set command, this works with the regular
+joystick device.
+
+This command is the same as "joystick" in the text monitor.
+
+Minimum VICE version: 3.11
+
+Command body:
+
+@example
+PN | PV PV | FR FR
+@end example
+@*
+
+@table @strong
+@item PN: 1 byte: The port, starting at 1 for control port 1
+
+@item PV: 2 bytes: Joystick bits
+1 = up, 2 = down, 4 = left, 8 = right, 0x10 = fire, 0x20-0x800 = fire 2-8
+
+@item FR: 2 bytes: Clear the value again after this many frames, 0 keeps it
+
+@end table
+
+Response type:
+
+0xa3: MON_RESPONSE_JOYSTICK_SET
 
 Response body:
 
@@ -23660,16 +23981,27 @@ disk image type, and must be either @code{x64}, @code{d64} (both VC1541/2031),
 or @code{d90} (CBM D9090).
 Otherwise, format the disk in the current unit, if any.
 
+@item geosdelete <file1> [<file2> @dots{} <fileN>]
+Delete the specified GEOS files.
+Please note that due to GEOS using ASCII, not PETSCII, the name should be
+entered as listed by the 'geoslist' command.
+
+@item geosextract [<unit>]
+Extract all the files to the file system and GEOS Convert them.
+
+@item geoslist [<pattern>]
+@item geosdir [<pattern>]
+List GEOS files matching @code{pattern} (default is all files).
+
 @item geosread <source> [<destination>]
 Read GEOS <source> from the disk image and copy it as a Convert file into
 <destination> in the file system.  If <destination> is not specified, copy
 it into a file with the same name as <source>.
+Please note that due to GEOS using ASCII, not PETSCII, the name should be
+entered as listed by the 'geoslist' command.
 
 @item geoswrite <source>
-Write GOES Convert file <source> from the file system on a disk image.
-
-@item geosextract <source>
-Extract all the files to the file system and GEOS Convert them.
+Write GEOS Convert file <source> from the file system to a disk image.
 
 @item help [<command>]
 Explain specified command.  If no command is specified, list available
@@ -23989,6 +24321,10 @@ Lt. Kernal Host Adaptor .crt file
 MACH 5 .crt file
 @item md
 Magic Desk .crt file
+@item mdp
+Magic Desk Plus 256KiB/512KiB/1024KiB .crt file. Use @code{-s 0} for SRAM + 32KiB EEPROM,
+@code{-s 1} for SRAM + 8KiB EEPROM, @code{-s 2} for 32KiB EEPROM, @code{-s 3} for 8KiB EEPROM,
+or @code{-s 4} for SRAM only.
 @item md16
 Magic Desk 16 .crt file
 @item mf
@@ -24161,6 +24497,8 @@ Convert a .crt file to a .prg file with default load-address.
 Convert a .crt file to a .prg file with 49152 as the load-address.
 @item cartconv -t ocean -i foo.bin -o foo.crt
 Convert a binary file to an ocean type cartridge.
+@item cartconv -t mdp -s 1 -i game.bin -o game.crt
+Create a Magic Desk Plus cartridge with SRAM and 8KiB EEPROM.
 @item cartconv -t dep64 -i dep64.bin -i eprom.prg -o foo.crt
 Inserting a 32KiB EPROM file into an dep64 type cartridge.
 @itemize @bullet
@@ -30777,6 +31115,8 @@ $0010- xxxx - ROM data
 @tab Magic Desk 16
 @item 86
 @tab Protovision "Megabyter"
+@item 87
+@tab Magic Desk Plus (Subtype 0: SRAM + 32KiB EEPROM, 1: SRAM + 8KiB EEPROM, 2: 32KiB EEPROM, 3: 8KiB EEPROM or 4: SRAM only)
 @end multitable
 
 (*Note: Ocean type 1 includes Navy Seals, Robocop 2 & 3, Shadow of the Beast,
@@ -31906,7 +32246,7 @@ C080: 7B C8 7E C8 C3 C2 CD 38 30 43 4F 4D 41 4C 80 93  @{.~....80COMAL..
     Two variants of this Cartridge existed:
 
     1. Grey Cartridge (Comal Users Group, USA)
-       Produced around 1984-1985, likely with UniComal Denmarks approval.
+       Produced around 1984-1985, likely with UniComal Denmarks approval.
        Approx. 2,000 units distributed (according to COMAL Today).
 
 @itemize @bullet
@@ -35262,6 +35602,59 @@ used by "SNK vs CAPCOM - Stronger Edition"
 
 
 @c @node FIXME
+@subsubsection 87 - Magic Desk Plus
+
+@multitable @columnfractions .3 .7
+@item Size
+@tab 256KiB, 512KiB, or 1024KiB ROM (32, 64, or 128 banks of 8KiB)
+@item EXROM
+@tab active (lo) (0)
+@item GAME
+@tab inactive (hi) (1)
+@item Startup mode
+@tab 8KiB Game
+@item Load address
+@tab (banks 0-127) - $8000-$9FFF
+@item Additional memory
+@tab 128KiB SRAM and/or 8KiB/32KiB parallel EEPROM
+@end multitable
+
+@example
+       00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F       ASCII
+       -----------------------------------------------  ----------------
+000000 43 36 34 20 43 41 52 54 52 49 44 47 45 20 20 20  C64 CARTRIDGE
+000010 00 00 00 40 01 00 00 57 00 01 00 00 00 00 00 00  ...@...W........
+000020 4d 61 67 69 63 20 44 65 73 6b 20 50 6c 75 73 00  Magic Desk Plus.
+000030 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
+000040 43 48 49 50 00 00 20 10 00 00 00 00 80 00 20 00  CHIP.. ....... .
+000050 09 80 39 80 c3 c2 cd 38 30 78 8e 16 d0 20 a3 fd  ..9....80x... ..
+@dots{}
+040230 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff  ................
+@end example
+
+
+Magic Desk Plus is very similar to the original Magic Desk, except it has
+additional SRAM and/or EEPROM:
+
+@itemize @bullet
+@item Revision 0: SRAM and 32KiB EEPROM
+@item Revision 1: SRAM and 8KiB EEPROM
+@item Revision 2: 32KiB EEPROM
+@item Revision 3: 8KiB EEPROM
+@item Revision 4: SRAM only
+@end itemize
+
+The SRAM and EEPROM are hardware features of the selected revision and are
+emulated even if no backing image is configured. In that case their contents
+are temporary. SRAM and EEPROM data are stored in separate optional image files,
+not as CHIP packets in the CRT image.
+
+The ROM bank register is at $DE00 and uses bits 0-6 for the bank number; bit 7
+disables the cartridge. $DE01 selects the SRAM or EEPROM page and $DE03 is the
+memory control register. The selected SRAM or EEPROM page is accessible through
+the 256-byte window at $DF00-$DFFF.
+
+@c @node FIXME
 @subsection C128 Cartridge Specifics
 
 Note: Cartridges that work on both C64 and C128 get "C64 Cartridge" type and get a
@@ -36188,8 +36581,10 @@ environment for each SID file format.
 +04    WORD version
 @end example
 
-Available version number can be 0001, 0002, 0003 or 0004. Headers of version 2, 3 and 4
-provide additional fields. RSID and PSID v2NG files must have 0002, 0003 or 0004 here.
+Available version number can be 0x0001, 0x0002, 0x0003 or 0x0004. Headers of version 2, 3 and 4
+provide additional fields. RSID and PSID v2NG files must have 0x0002, 0x0003 or 0x0004 here.
+
+0x004E denotes an unofficial extension defined by Juergen Wothke for use in "Deepsid".
 
 @example
 +06    WORD dataOffset
@@ -36198,6 +36593,10 @@ provide additional fields. RSID and PSID v2NG files must have 0002, 0003 or 0004
 This is the offset from the start of the file to the C64 binary data area.
 Because of the fixed size of the header, this is either 0x0076 for version 1
 and 0x007C for version 2, 3 and 4.
+
+The 0x4e extension actually uses a variable header length, and requires this
+offset to be correct (and used). Eg. for a 1-SID file the offset would be 0x7C,
+for a 2-SID file the offset would be 0x7E, etc.
 
 @example
 +08    WORD loadAddress
@@ -36454,6 +36853,32 @@ be played back correctly, bits 4-9 in 'flags' are used as stated above.
 @item Bits 10-15 are reserved and should be set to 0.
 @end itemize
 
+
+The 0x4e extension slightly changes the valid bits:
+
+@itemize
+@item Bit 0 specifies format of the binary data (musPlayer):
+  0 = built-in music player,
+  1 = Compute!'s Sidplayer MUS data, music player must be merged.
+@item Bit 1 specifies whether the tune is PlaySID specific, e.g. uses PlaySID
+  samples (psidSpecific):
+  0 = C64 compatible,
+  1 = PlaySID specific (PSID v2NG, v3, v4)
+  1 = C64 BASIC flag (RSID)
+@item Bits 2-3 specify the video standard (clock):
+  00 = Unknown,
+  01 = PAL,
+  10 = NTSC,
+  11 = PAL and NTSC.
+@item Bits 4-5 specify the SID version (sidModel):
+  00 = Unknown,
+  01 = MOS6581,
+  10 = MOS8580,
+  11 = MOS6581 and MOS8580.
+@item 6, output channel for main $d400 SID - aka SID #0 (default: 0 )
+@item Bits 7-15 are reserved and should be set to 0.
+@end itemize
+
 @example
 +78    BYTE startPage (relocStartPage)
 @end example
@@ -36509,6 +36934,27 @@ $FE for $DFE0). Only even values are valid. Ranges $00-$41 ($D000-$D410) and
 $80-$DF ($D800-$DDF0) are invalid. Any invalid value means that no third SID
 is used, like $00.
 The address of the third SID cannot be the same as the second SID.
+
+The 0x4e extension adds a variable amount of flag words (one per extra SID) instead
+of just using the one reserved word left:
+
+@example
++7A    WORD nSidFlags
+@end example
+
+For each additional SID there is one additional nSidFlags WORD. A 0-WORD must be used
+as an "end" marker, i.e. with only 1 SID the nSidFlags at +7A would be 0. (This corresponds to the
+reserved 0 WORD that old versions require at 0x7A.)
+
+@itemize
+@item Bits 0-3,  unused
+@item Bits 4-5, SID version (same as respective flag for main SID - see +76):
+00 = Unknown: defaults to respective main SID setting
+@item Bit  6, output channel (same position as respective flag for main SID - see +76)
+@item Bit  7, unused
+@item Bits 8-15, address of SID chip (same "2 center nibbles" format as used in original HVSC formats,
+e.g. "D420" would be represented as 0x42)
+@end itemize
 
 @example
 +7C    <data>
@@ -36869,7 +37315,7 @@ Added PET HRE (High Res Emulator) board emulation. Added the
 support for 'printer/plotter' Commodore 1520. Overhauled internals
 of VIA and CIA code. Corrected pre-CRTC PET display timing.
 REL-file support for the filesystem device and c1541.
-Added WordCraft dongle.
+Added WordCraft and PetSpeed dongles.
 
 @item
 @b{Marcus Sutton}

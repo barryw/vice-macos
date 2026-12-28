@@ -155,6 +155,11 @@ static int drive_resources_type(int val, void *param)
     type = (unsigned int)val;
     busses = iec_available_busses();
 
+    /* a 1551 can only be device 8 or 9 */
+    if (type == DRIVE_TYPE_1551 && dnr > 1) {
+        return -1;
+    }
+
     /* first of all, detach any disk images, so we don't end up with images
        attached to drives that do not support them */
     if (file_system_get_vdrive(dnr + 8) != NULL) {
@@ -294,6 +299,7 @@ static int set_drive_idling_method(int val, void *param)
     switch (val) {
         case DRIVE_IDLE_SKIP_CYCLES:
         case DRIVE_IDLE_TRAP_IDLE:
+        case DRIVE_IDLE_FRAME_IDLE:
         case DRIVE_IDLE_NO_IDLE:
             break;
         default:
@@ -302,7 +308,7 @@ static int set_drive_idling_method(int val, void *param)
 
     unit->idling_method = val;
 
-    if (!rom_loaded) {
+    if (!drive_rom_loaded) {
         return 0;
     }
 

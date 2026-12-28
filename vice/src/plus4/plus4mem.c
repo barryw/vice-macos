@@ -29,7 +29,6 @@
 #include "vice.h"
 
 #include <stdio.h>
-#include <string.h>
 
 #include "cartridge.h"
 #include "cartio.h"
@@ -39,6 +38,7 @@
 #include "log.h"
 #include "maincpu.h"
 #include "mem.h"
+#include "mem_bank_dynamic.h"
 #include "monitor.h"
 #include "plus4iec.h"
 #include "plus4cart.h"
@@ -61,7 +61,7 @@
 #include "types.h"
 #include "mos6510.h"
 
-/* #define DEBUG_MEM */
+#define DEBUG_MEM
 
 #ifdef DEBUG_MEM
 #define DBG(x) log_printf x
@@ -83,18 +83,25 @@ uint8_t mem_ram[PLUS4_RAM_SIZE];
 read_func_ptr_t *_mem_read_tab_ptr;
 store_func_ptr_t *_mem_write_tab_ptr;
 read_func_ptr_t *_mem_read_tab_ptr_dummy;
+read_func_ptr_t *_mem_read_tab_ptr_opcode; /* opcode fetches (used for kernal traps) */
 store_func_ptr_t *_mem_write_tab_ptr_dummy;
+#if USE_MMU_TRANSLATE
 static uint8_t **_mem_read_base_tab_ptr;
 static int *mem_read_limit_tab_ptr;
+#endif
 
 /* Memory read and write tables.  */
 static store_func_ptr_t mem_write_tab[NUM_CONFIGS][0x101];
 static read_func_ptr_t mem_read_tab[NUM_CONFIGS][0x101];
+static read_func_ptr_t mem_read_tab_opcode[NUM_CONFIGS][0x101]; /* opcode fetches (used for kernal traps) */
+#if USE_MMU_TRANSLATE
 static uint8_t *mem_read_base_tab[NUM_CONFIGS][0x101];
 static int mem_read_limit_tab[NUM_CONFIGS][0x101];
-
+#endif
+/* Memory read and write tables. (watchpoint handling) */
 static store_func_ptr_t mem_write_tab_watch[0x101];
 static read_func_ptr_t mem_read_tab_watch[0x101];
+static read_func_ptr_t mem_read_tab_watch_opcode[0x101];
 
 /* Processor port.  */
 pport_t pport;
@@ -391,7 +398,11 @@ void zero_store(uint16_t addr, uint8_t value)
 /* called by mem_config_set(), mem_toggle_watchpoints() */
 static void mem_update_tab_ptrs(int flag)
 {
+    /*DBG(("mem_update_tab_ptrs watchpoints:%d", flag));*/
     if (flag) {
+        /* enable watchpoints on opcode fetches */
+        _mem_read_tab_ptr_opcode = mem_read_tab_watch_opcode;
+        /* enable watchpoints on regular accesses */
         _mem_read_tab_ptr = mem_read_tab_watch;
         _mem_write_tab_ptr = mem_write_tab_watch;
         if (flag > 1) {
@@ -408,19 +419,22 @@ static void mem_update_tab_ptrs(int flag)
         _mem_write_tab_ptr = mem_write_tab[mem_config];
         _mem_read_tab_ptr_dummy = mem_read_tab[mem_config];
         _mem_write_tab_ptr_dummy = mem_write_tab[mem_config];
+        _mem_read_tab_ptr_opcode = mem_read_tab_opcode[mem_config];
     }
 }
 
 static void mem_config_set(unsigned int config)
 {
+    /*DBG(("mem_config_set config:0x%02x", config));*/
     mem_config = config;
 
     mem_update_tab_ptrs(watchpoints_active);
 
+#if USE_MMU_TRANSLATE
     _mem_read_base_tab_ptr = mem_read_base_tab[mem_config];
     mem_read_limit_tab_ptr = mem_read_limit_tab[mem_config];
-
     maincpu_resync_limits();
+#endif
 }
 
 void mem_config_ram_set(unsigned int config)
@@ -458,12 +472,26 @@ static uint8_t read_watch(uint16_t addr)
     return ted.last_cpu_val;
 }
 
-
 static void store_watch(uint16_t addr, uint8_t value)
 {
     ted.last_cpu_val = value;
     monitor_watch_push_store_addr(addr, e_comp_space);
     mem_write_tab[mem_config][addr >> 8](addr, value);
+}
+
+static uint8_t zero_read_watch_opcode(uint16_t addr)
+{
+    addr &= 0xff;
+    monitor_watch_push_load_addr(addr, e_comp_space);
+    ted.last_cpu_val = mem_read_tab_opcode[mem_config][0](addr);
+    return ted.last_cpu_val;
+}
+
+static uint8_t read_watch_opcode(uint16_t addr)
+{
+    monitor_watch_push_load_addr(addr, e_comp_space);
+    ted.last_cpu_val = mem_read_tab_opcode[mem_config][addr >> 8](addr);
+    return ted.last_cpu_val;
 }
 
 void mem_toggle_watchpoints(int flag, void *context)
@@ -522,6 +550,22 @@ void mem_store(uint16_t addr, uint8_t value)
 uint8_t mem_read(uint16_t addr)
 {
     return _mem_read_tab_ptr[addr >> 8](addr);
+}
+
+read_func_ptr_t mem_read_tab_get(unsigned int base, unsigned int index)
+{
+    return mem_read_tab[base][index];
+}
+
+read_func_ptr_t mem_read_tab_opcode_get(unsigned int base, unsigned int index)
+{
+    return mem_read_tab_opcode[base][index];
+}
+
+static void mem_read_tab_opcode_set(unsigned int base, unsigned int index, read_func_ptr_t read_func)
+{
+    /*DBG(("mem_read_tab_opcode_set base:%d index:%d 0x%02x", base, index));*/
+    mem_read_tab_opcode[base][index] = read_func;
 }
 
 /* this should return the data floating on the bus (CPU reads the bus) */
@@ -752,11 +796,62 @@ static void set_write_hook(int config, int page, store_func_t *f)
     mem_write_tab[config][page] = f;
 }
 
+void mem_initialize_trap_rom(void)
+{
+    int i, j;
+    /* FIXME: duplicated in plus4rom.c:plus4rom_load_kernal */
+    DBG(("mem_initialize_trap_rom copy to trap ROM"));
+    /* copy mem read tables, except with the kernal replaced by trap ROM */
+    for (i = 0; i < NUM_CONFIGS; i++) {
+        for (j = 0; j < 0x100; j++) {
+            read_func_ptr_t readfunc = mem_read_tab_get(i, j);
+            /* FIXME: this cant be quite correct */
+            if (readfunc == plus4memrom_kernal_read) {
+                DBG(("trap read config:%d addr:0x%02x00", i, (unsigned)j));
+                mem_read_tab_opcode_set(i, j, plus4memrom_trap_read);
+            } else if (readfunc == plus4cart_kernal_read) {
+                DBG(("trap read config:%d addr:0x%02x00", i, (unsigned)j));
+                mem_read_tab_opcode_set(i, j, plus4memrom_trap_read);
+            } else if (readfunc) {
+                mem_read_tab_opcode_set(i, j, readfunc);
+            } else {
+                DBG(("mem_initialize_trap_rom %d:0x%02x readfunc(1) is NULL", i, (unsigned)j));
+                mem_read_tab_opcode_set(i, j, NULL);
+            }
+        }
+    }
+    DBG(("mem_initialize_trap_rom mem_config: 0x%02x", mem_config));
+    /*_mem_read_tab_ptr_opcode = mem_read_tab_opcode[1];*/
+    _mem_read_tab_ptr_opcode = mem_read_tab_opcode[mem_config];
+
+#ifdef DEBUG_MEM
+    for (i = 0; i < 4; i++) {
+        unsigned int val1 = 0x42, val2 = 0x42, val3, val4;
+        unsigned int addr = 0xc000 + i;
+        read_func_ptr_t readfunc = mem_read_tab_get(0x07, addr >> 8);
+        if (readfunc) {
+            val1 = readfunc(addr);
+        } else {
+            DBG(("mem_initialize_trap_rom %d:0x%02x readfunc(2) is NULL", i, addr));
+        }
+        readfunc = mem_read_tab_opcode_get(0x07, addr >> 8);
+        if (readfunc) {
+            val2 = readfunc(addr);
+        } else {
+            DBG(("mem_initialize_trap_rom %d:%02x readfunc(3) is NULL", i, addr));
+        }
+        val3 = plus4memrom_kernal_read(addr);
+        val4 = plus4memrom_trap_read(addr);
+        DBG(("mem_initialize_trap_rom addr:0x%04x read:0x%02x trap:0x%02x rom:0x%02x traprom:0x%02x", addr, val1, val2, val3, val4));
+    }
+#endif
+}
+
 void mem_initialize_memory(void)
 {
     int i, j;
     int ram_size;
-
+    DBG(("mem_initialize_memory"));
     if (resources_get_int("RamSize", &ram_size) < 0) {
         return;
     }
@@ -790,13 +885,17 @@ void mem_initialize_memory(void)
             break;
     }
 
+#if USE_MMU_TRANSLATE
     mem_limit_init(mem_read_limit_tab);
+#endif
 
     /* setup watchpoint tables */
     mem_read_tab_watch[0] = zero_read_watch;
+    mem_read_tab_watch_opcode[0] = zero_read_watch_opcode;
     mem_write_tab_watch[0] = zero_store_watch;
     for (i = 1; i <= 0x100; i++) {
         mem_read_tab_watch[i] = read_watch;
+        mem_read_tab_watch_opcode[i] = read_watch_opcode;
         mem_write_tab_watch[i] = store_watch;
     }
 
@@ -804,7 +903,9 @@ void mem_initialize_memory(void)
     for (i = 0; i < NUM_CONFIGS; i++) {
         set_write_hook(i, 0, zero_store);
         mem_read_tab[i][0] = zero_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[i][0] = mem_ram;
+#endif
         for (j = 1; j <= 0xff; j++) {
             switch (ram_size) {
                 case 4096:
@@ -822,22 +923,30 @@ void mem_initialize_memory(void)
                         mem_read_tab[i][j] = cs256k_read;
                         mem_write_tab[i][j] = cs256k_store;
                     }
+#if USE_MMU_TRANSLATE
                     mem_read_base_tab[i][j] = mem_ram + (j << 8);
+#endif
                     break;
                 default:
                 case 64:
                     mem_read_tab[i][j] = ram_read;
+#if USE_MMU_TRANSLATE
                     mem_read_base_tab[i][j] = mem_ram + (j << 8);
+#endif
                     mem_write_tab[i][j] = ted_mem_vbank_store;
                     break;
                 case 32:
                     mem_read_tab[i][j] = ram_read_32k;
+#if USE_MMU_TRANSLATE
                     mem_read_base_tab[i][j] = mem_ram + ((j & 0x7f) << 8);
+#endif
                     mem_write_tab[i][j] = ted_mem_vbank_store_32k;
                     break;
                 case 16:
                     mem_read_tab[i][j] = ram_read_16k;
+#if USE_MMU_TRANSLATE
                     mem_read_base_tab[i][j] = mem_ram + ((j & 0x3f) << 8);
+#endif
                     mem_write_tab[i][j] = ted_mem_vbank_store_16k;
                     break;
             }
@@ -869,47 +978,78 @@ void mem_initialize_memory(void)
     /* Setup BASIC ROM and extension ROMs at $8000-$BFFF.  */
     for (i = 0x80; i <= 0xbf; i++) {
         mem_read_tab[1][i] = plus4memrom_basic_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[1][i] = plus4memrom_basic_rom + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[3][i] = plus4memrom_extromlo1_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[3][i] = extromlo1 + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[5][i] = plus4cart_c1lo_read;
+#if USE_MMU_TRANSLATE
         /*mem_read_base_tab[5][i] = extromlo2 + ((i & 0x3f) << 8);*/
         mem_read_base_tab[5][i] = NULL;
+#endif
         mem_read_tab[7][i] = plus4memrom_extromlo3_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[7][i] = extromlo3 + ((i & 0x3f) << 8);
-
+#endif
         mem_read_tab[9][i] = plus4memrom_basic_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[9][i] = plus4memrom_basic_rom + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[11][i] = plus4memrom_extromlo1_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[11][i] = extromlo1 + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[13][i] = plus4cart_c1lo_read;
+#if USE_MMU_TRANSLATE
         /*mem_read_base_tab[13][i] = extromlo2 + ((i & 0x3f) << 8);*/
         mem_read_base_tab[13][i] = NULL;
+#endif
         mem_read_tab[15][i] = plus4memrom_extromlo3_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[15][i] = extromlo3 + ((i & 0x3f) << 8);
+#endif
 
         mem_read_tab[17][i] = plus4memrom_basic_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[17][i] = plus4memrom_basic_rom + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[19][i] = plus4memrom_extromlo1_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[19][i] = extromlo1 + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[21][i] = plus4cart_c1lo_read;
+#if USE_MMU_TRANSLATE
         /*mem_read_base_tab[21][i] = extromlo2 + ((i & 0x3f) << 8);*/
         mem_read_base_tab[21][i] = NULL;
+#endif
         mem_read_tab[23][i] = plus4memrom_extromlo3_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[23][i] = extromlo3 + ((i & 0x3f) << 8);
+#endif
 
         mem_read_tab[25][i] = plus4memrom_basic_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[25][i] = plus4memrom_basic_rom + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[27][i] = plus4memrom_extromlo1_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[27][i] = extromlo1 + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[29][i] = plus4cart_c1lo_read;
+#if USE_MMU_TRANSLATE
         /*mem_read_base_tab[29][i] = extromlo2 + ((i & 0x3f) << 8);*/
         mem_read_base_tab[29][i] = NULL;
+#endif
         mem_read_tab[31][i] = plus4memrom_extromlo3_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[31][i] = extromlo3 + ((i & 0x3f) << 8);
+#endif
     }
 
-    /* Setup Kernal ROM and extension ROMs at $E000-$FFFF.  */
+    /* Setup Kernal ROM and extension ROMs at $C000-$FFFF.  */
     for (i = 0xc0; i <= 0xff; i++) {
 #if 0
         mem_read_tab[1][i] = plus4memrom_kernal_read;
@@ -923,64 +1063,103 @@ void mem_initialize_memory(void)
 #else
         /* redirect kernal to cartridge port */
         mem_read_tab[1][i] = plus4cart_kernal_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[1][i] = plus4memrom_kernal_trap_rom + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[3][i] = plus4cart_kernal_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[3][i] = plus4memrom_kernal_trap_rom + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[5][i] = plus4cart_kernal_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[5][i] = plus4memrom_kernal_trap_rom + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[7][i] = plus4cart_kernal_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[7][i] = plus4memrom_kernal_trap_rom + ((i & 0x3f) << 8);
 #endif
+#endif
         mem_read_tab[9][i] = plus4memrom_extromhi1_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[9][i] = extromhi1 + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[11][i] = plus4memrom_extromhi1_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[11][i] = extromhi1 + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[13][i] = plus4memrom_extromhi1_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[13][i] = extromhi1 + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[15][i] = plus4memrom_extromhi1_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[15][i] = extromhi1 + ((i & 0x3f) << 8);
-
+#endif
         mem_read_tab[17][i] = plus4cart_c1hi_read;
+#if USE_MMU_TRANSLATE
         /*mem_read_base_tab[17][i] = extromhi2 + ((i & 0x3f) << 8);*/
         mem_read_base_tab[17][i] = NULL;
+#endif
         mem_read_tab[19][i] = plus4cart_c1hi_read;
+#if USE_MMU_TRANSLATE
         /*mem_read_base_tab[19][i] = extromhi2 + ((i & 0x3f) << 8);*/
         mem_read_base_tab[19][i] = NULL;
+#endif
         mem_read_tab[21][i] = plus4cart_c1hi_read;
+#if USE_MMU_TRANSLATE
         /*mem_read_base_tab[21][i] = extromhi2 + ((i & 0x3f) << 8);*/
         mem_read_base_tab[21][i] = NULL;
+#endif
         mem_read_tab[23][i] = plus4cart_c1hi_read;
+#if USE_MMU_TRANSLATE
         /*mem_read_base_tab[23][i] = extromhi2 + ((i & 0x3f) << 8);*/
         mem_read_base_tab[23][i] = NULL;
-
+#endif
         mem_read_tab[25][i] = plus4memrom_extromhi3_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[25][i] = extromhi3 + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[27][i] = plus4memrom_extromhi3_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[27][i] = extromhi3 + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[29][i] = plus4memrom_extromhi3_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[29][i] = extromhi3 + ((i & 0x3f) << 8);
+#endif
         mem_read_tab[31][i] = plus4memrom_extromhi3_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[31][i] = extromhi3 + ((i & 0x3f) << 8);
+#endif
     }
 
+    /* fc00-ffff are special */
     for (i = 0; i < NUM_CONFIGS; i += 2) {
         mem_read_tab[i + 1][0xfc] = plus4memrom_kernal_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[i + 1][0xfc] = plus4memrom_kernal_trap_rom
                                          + ((0xfc & 0x3f) << 8);
-
+#endif
         mem_read_tab[i + 0][0xfd] = plus4io_fd00_read;
         mem_write_tab[i + 0][0xfd] = plus4io_fd00_store;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[i + 0][0xfd] = NULL;
+#endif
         mem_read_tab[i + 1][0xfd] = plus4io_fd00_read;
         mem_write_tab[i + 1][0xfd] = plus4io_fd00_store;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[i + 1][0xfd] = NULL;
-
+#endif
         mem_read_tab[i + 0][0xfe] = plus4io_fe00_read;
         mem_write_tab[i + 0][0xfe] = plus4io_fe00_store;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[i + 0][0xfe] = NULL;
+#endif
         mem_read_tab[i + 1][0xfe] = plus4io_fe00_read;
         mem_write_tab[i + 1][0xfe] = plus4io_fe00_store;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[i + 1][0xfe] = NULL;
+#endif
 
         switch (ram_size) {
             case 4096:
@@ -996,54 +1175,83 @@ void mem_initialize_memory(void)
                     mem_write_tab[i + 0][0xff] = cs256k_ram_ffxx_store;
                     mem_write_tab[i + 1][0xff] = cs256k_rom_ffxx_store;
                 }
+#if USE_MMU_TRANSLATE
                 mem_read_base_tab[i + 0][0xff] = NULL;
+#endif
                 mem_read_tab[i + 1][0xff] = rom_ffxx_read;
+#if USE_MMU_TRANSLATE
                 mem_read_base_tab[i + 1][0xff] = NULL;
+#endif
                 break;
             default:
             case 64:
                 mem_read_tab[i + 0][0xff] = ram_ffxx_read;
                 mem_write_tab[i + 0][0xff] = ram_ffxx_store;
+#if USE_MMU_TRANSLATE
                 mem_read_base_tab[i + 0][0xff] = NULL;
+#endif
                 mem_read_tab[i + 1][0xff] = rom_ffxx_read;
                 mem_write_tab[i + 1][0xff] = rom_ffxx_store;
+#if USE_MMU_TRANSLATE
                 mem_read_base_tab[i + 1][0xff] = NULL;
+#endif
                 break;
             case 32:
                 mem_read_tab[i + 0][0xff] = ram_ffxx_read_32k;
                 mem_write_tab[i + 0][0xff] = ram_ffxx_store_32k;
+#if USE_MMU_TRANSLATE
                 mem_read_base_tab[i + 0][0xff] = NULL;
+#endif
                 mem_read_tab[i + 1][0xff] = rom_ffxx_read;
                 mem_write_tab[i + 1][0xff] = rom_ffxx_store_32k;
+#if USE_MMU_TRANSLATE
                 mem_read_base_tab[i + 1][0xff] = NULL;
+#endif
                 break;
             case 16:
                 mem_read_tab[i + 0][0xff] = ram_ffxx_read_16k;
                 mem_write_tab[i + 0][0xff] = ram_ffxx_store_16k;
+#if USE_MMU_TRANSLATE
                 mem_read_base_tab[i + 0][0xff] = NULL;
+#endif
                 mem_read_tab[i + 1][0xff] = rom_ffxx_read;
                 mem_write_tab[i + 1][0xff] = rom_ffxx_store_16k;
+#if USE_MMU_TRANSLATE
                 mem_read_base_tab[i + 1][0xff] = NULL;
+#endif
                 break;
         }
 
+        /* wrap around */
         mem_read_tab[i + 0][0x100] = mem_read_tab[i + 0][0];
+        mem_read_tab_opcode[i + 0][0x100] = mem_read_tab_opcode[i + 0][0];
         mem_write_tab[i + 0][0x100] = mem_write_tab[i + 0][0];
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[i + 0][0x100] = mem_read_base_tab[i + 0][0];
+#endif
         mem_read_tab[i + 1][0x100] = mem_read_tab[i + 1][0];
+        mem_read_tab_opcode[i + 1][0x100] = mem_read_tab_opcode[i + 1][0];
         mem_write_tab[i + 1][0x100] = mem_write_tab[i + 1][0];
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[i + 1][0x100] = mem_read_base_tab[i + 1][0];
+#endif
     }
+
+    mem_initialize_trap_rom();
+
     if (hard_reset_flag) {
         hard_reset_flag = 0;
         mem_config = 1;
     }
     _mem_read_tab_ptr = mem_read_tab[mem_config];
     _mem_write_tab_ptr = mem_write_tab[mem_config];
+#if USE_MMU_TRANSLATE
     _mem_read_base_tab_ptr = mem_read_base_tab[mem_config];
     mem_read_limit_tab_ptr = mem_read_limit_tab[mem_config];
+#endif
 }
 
+#if USE_MMU_TRANSLATE
 void mem_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limit)
 {
     uint8_t *p = _mem_read_base_tab_ptr[addr >> 8];
@@ -1056,6 +1264,7 @@ void mem_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limit
         cartridge_mmu_translate(addr, base, start, limit);
     }
 }
+#endif
 
 /* ------------------------------------------------------------------------- */
 
@@ -1150,54 +1359,38 @@ static const int banknums[MAXBANKS + 1] = { 0, 0, 1, 2, 6, 3, 4, 5, -1 };
 static const int bankindex[MAXBANKS + 1] = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 static const int bankflags[MAXBANKS + 1] = { 0, 0, 0, 0, 0, 0, 0, 0, -1 };
 
+static const mem_bank_dynamic_config_t bank_dyn_config = {
+    .base_banknames   = banknames,
+    .base_banknums    = banknums,
+    .base_bankindex   = bankindex,
+    .base_bankflags   = bankflags,
+};
+static mem_bank_dynamic_t bank_dyn = { .cfg = &bank_dyn_config };
+
 const char **mem_bank_list(void)
 {
-    return banknames;
+    return mem_bank_dynamic_list(&bank_dyn);
 }
 
 const int *mem_bank_list_nos(void) {
-    return banknums;
+    return mem_bank_dynamic_list_nos(&bank_dyn);
 }
 
 /* return bank number for a given literal bank name */
 int mem_bank_from_name(const char *name)
 {
-    int i = 0;
-
-    while (banknames[i]) {
-        if (!strcmp(name, banknames[i])) {
-            return banknums[i];
-        }
-        i++;
-    }
-    return -1;
+    return mem_bank_dynamic_from_name(&bank_dyn, name);
 }
 
 /* return current index for a given bank */
 int mem_bank_index_from_bank(int bank)
 {
-    int i = 0;
-
-    while (banknums[i] > -1) {
-        if (banknums[i] == bank) {
-            return bankindex[i];
-        }
-        i++;
-    }
-    return -1;
+    return mem_bank_dynamic_index_from_bank(&bank_dyn, bank);
 }
 
 int mem_bank_flags_from_bank(int bank)
 {
-    int i = 0;
-
-    while (banknums[i] > -1) {
-        if (banknums[i] == bank) {
-            return bankflags[i];
-        }
-        i++;
-    }
-    return -1;
+    return mem_bank_dynamic_flags_from_bank(&bank_dyn, bank);
 }
 
 void store_bank_io(uint16_t addr, uint8_t byte)
@@ -1255,6 +1448,12 @@ static uint8_t read_bank_io(uint16_t addr)
 /* read memory without side-effects */
 uint8_t mem_bank_peek(int bank, uint16_t addr, void *context)
 {
+    uint8_t v;
+
+    if (mem_bank_dynamic_try_read(&bank_dyn, bank, addr, &v)) {
+        return v;
+    }
+
     switch (bank) {
         case 0:                   /* current */
             /* FIXME: we must check for which bank is currently active, and only use peek_bank_io
@@ -1317,7 +1516,8 @@ uint8_t mem_bank_peek(int bank, uint16_t addr, void *context)
 
                 $FF40-$FFFF RAM / Kernal / Function HI
             */
-            if ((addr >= 0xfd00) && (addr <= 0xfd3f)) {
+            /* pages $fd and $fe are I/O in every memory configuration */
+            if ((addr >= 0xfd00) && (addr <= 0xfeff)) {
                 return peek_bank_io(addr);
             }
             if ((addr >= 0xff00) && (addr <= 0xff3f)) {
@@ -1346,6 +1546,12 @@ uint8_t mem_peek_with_config(int config, uint16_t addr, void *context) {
 /* read memory with side-effects */
 uint8_t mem_bank_read(int bank, uint16_t addr, void *context)
 {
+    uint8_t v;
+
+    if (mem_bank_dynamic_try_read(&bank_dyn, bank, addr, &v)) {
+        return v;
+    }
+
     switch (bank) {
         case 0:                   /* current */
             return mem_read(addr);
@@ -1398,6 +1604,10 @@ uint8_t mem_bank_read(int bank, uint16_t addr, void *context)
 
 void mem_bank_write(int bank, uint16_t addr, uint8_t byte, void *context)
 {
+    if (mem_bank_dynamic_try_write(&bank_dyn, bank, addr, byte)) {
+        return;
+    }
+
     switch (bank) {
         case 0:                 /* current */
             mem_store(addr, byte);
@@ -1572,7 +1782,7 @@ static io_source_t pio1_with_mirrors_device = {
     pio1_store,            /* store function */
     NULL,                  /* NO poke function */
     pio1_read,             /* read function */
-    NULL,                  /* TODO: peek function */
+    pio1_peek,             /* peek function */
     NULL,                  /* nothing to dump */
     IO_CART_ID_NONE,       /* not a cartridge */
     IO_PRIO_NORMAL,        /* normal priority, device read needs to be checked for collisions */
@@ -1589,7 +1799,7 @@ static io_source_t pio1_only_device = {
     pio1_store,            /* store function */
     NULL,                  /* NO poke function */
     pio1_read,             /* read function */
-    NULL,                  /* TODO: peek function */
+    pio1_peek,             /* peek function */
     NULL,                  /* nothing to dump */
     IO_CART_ID_NONE,       /* not a cartridge */
     IO_PRIO_NORMAL,        /* normal priority, device read needs to be checked for collisions */
@@ -1623,7 +1833,7 @@ static io_source_t tcbm1_device = {
     plus4tcbm1_store,      /* store function */
     NULL,                  /* NO poke function */
     plus4tcbm1_read,       /* read function */
-    NULL,                  /* TODO: peek function */
+    plus4tcbm1_peek,       /* peek function */
     NULL,                  /* TODO: chip state information dump function */
     IO_CART_ID_NONE,       /* not a cartridge */
     IO_PRIO_NORMAL,        /* normal priority, device read needs to be checked for collisions */
@@ -1640,7 +1850,7 @@ static io_source_t tcbm2_device = {
     plus4tcbm2_store,      /* store function */
     NULL,                  /* NO poke function */
     plus4tcbm2_read,       /* read function */
-    NULL,                  /* TODO: peek function */
+    plus4tcbm2_peek,       /* peek function */
     NULL,                  /* TODO: chip state information dump function */
     IO_CART_ID_NONE,       /* not a cartridge */
     IO_PRIO_NORMAL,        /* normal priority, device read needs to be checked for collisions */

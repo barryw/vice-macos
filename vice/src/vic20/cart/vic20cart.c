@@ -237,6 +237,8 @@ static int set_cartridge_type(int val, void *param)
         case CARTRIDGE_VIC20_MEGACART:
         case CARTRIDGE_VIC20_MINIMON:
         case CARTRIDGE_VIC20_RABBIT:
+        case CARTRIDGE_VIC20_SUPEREXPANDER:
+        case CARTRIDGE_VIC20_MIKRO_ASSEMBLER:
         case CARTRIDGE_VIC20_FINAL_EXPANSION:
         case CARTRIDGE_VIC20_UM:
         case CARTRIDGE_VIC20_FP:
@@ -252,6 +254,7 @@ static int set_cartridge_type(int val, void *param)
         case CARTRIDGE_VIC20_4KB_A000:
         case CARTRIDGE_VIC20_8KB_A000:
         case CARTRIDGE_VIC20_4KB_B000:
+        case CARTRIDGE_VIC20_2KB_B000:
         case CARTRIDGE_VIC20_8KB_4000:
         case CARTRIDGE_VIC20_4KB_4000:
         case CARTRIDGE_VIC20_16KB_2000:
@@ -529,6 +532,14 @@ static int cart_getid_slotmain(void)
     return mem_cartridge_type;
 }
 
+/* FIXME: return filetype of cart with given crtid
+   (CARTRIDGE_FILETYPE_BIN, CARTRIDGE_FILETYPE_CRT, CARTRIDGE_FILETYPE_CRT, CARTRIDGE_FILETYPE_NONE) */
+int cartridge_get_filetype(int crtid)
+{
+    log_error(LOG_DEFAULT, "cartridge_get_filetype not implemented.");
+    return CARTRIDGE_FILETYPE_NONE;
+}
+
 /* ------------------------------------------------------------------------- */
 
 /* FIXME: type is passed, but vic20cart_type used instead? */
@@ -706,6 +717,7 @@ int cartridge_attach_image(int type, const char *filename)
 {
     uint8_t *rawcart;
     char *abs_filename;
+    char *name;
     int carttype = CARTRIDGE_NONE;
     int cartid = CARTRIDGE_NONE;
     int oldmain = CARTRIDGE_NONE;
@@ -741,6 +753,8 @@ int cartridge_attach_image(int type, const char *filename)
     }
     /* allocate temporary array */
     rawcart = lib_malloc(VIC20CART_IMAGE_LIMIT);
+    /* filename can belong to the cart that gets detached below */
+    name = lib_strdup(filename);
 
     DBG(("CART: cartridge_attach_image type: %d ID: %d", type, carttype));
 
@@ -787,14 +801,14 @@ int cartridge_attach_image(int type, const char *filename)
     }
 
     if (type == CARTRIDGE_CRT) {
-        DBG(("CART: attach CRT ID: %d '%s'", carttype, filename));
+        DBG(("CART: attach CRT ID: %d '%s'", carttype, name));
         cartid = crt_attach(abs_filename, rawcart);
         if (cartid == CARTRIDGE_NONE) {
             goto exiterror;
         }
         vic20cart_type = cartid;
     } else {
-        DBG(("CART: attach BIN ID: %d '%s'", carttype, filename));
+        DBG(("CART: attach BIN ID: %d '%s'", carttype, name));
         if (cart_bin_attach(carttype, abs_filename, rawcart) < 0) {
             goto exiterror;
         }
@@ -806,10 +820,11 @@ int cartridge_attach_image(int type, const char *filename)
     DBG(("CART: attach RAW ID: %d carttype: %d vic20cart_type:%d",
          cartid, carttype, vic20cart_type));
 
-    util_string_set(&cartfile, filename);
+    util_string_set(&cartfile, name);
     cartridge_attach(vic20cart_type, NULL);
 
     DBG(("CART: cartridge_attach_image type: %d ID: %d done.", type, carttype));
+    lib_free(name);
     lib_free(rawcart);
     log_message(LOG_DEFAULT, "CART: attached '%s' as ID %d.", abs_filename, carttype);
     lib_free(abs_filename);
@@ -817,6 +832,7 @@ int cartridge_attach_image(int type, const char *filename)
 
 exiterror:
     DBG(("CART: error"));
+    lib_free(name);
     lib_free(rawcart);
     log_message(LOG_DEFAULT, "CART: could not attach '%s'.", abs_filename);
     lib_free(abs_filename);
@@ -1162,8 +1178,8 @@ int cartridge_flush_secondary_image(int type)
 
 int cartridge_save_image(int type, const char *filename)
 {
-    char *ext = util_get_extension((char *)filename);
-    if (ext != NULL && !strcmp(ext, "crt")) {
+    const char *ext = util_get_extension((char *)filename);
+    if ((ext != NULL) && !strcmp(ext, "crt")) {
         return cartridge_crt_save(type, filename);
     }
     return cartridge_bin_save(type, filename);
@@ -1176,6 +1192,26 @@ int cartridge_save_secondary_image(int type, const char *filename)
             return megacart_save_nvram(filename);
     }
     return -1;
+}
+
+int cartridge_flush_tertiary_image(int type)
+{
+    return -1;
+}
+
+int cartridge_save_tertiary_image(int type, const char *filename)
+{
+    return -1;
+}
+
+int cartridge_can_flush_tertiary_image(int crtid)
+{
+    return 0;
+}
+
+int cartridge_can_save_tertiary_image(int crtid)
+{
+    return 0;
 }
 
 /* returns 1 if cartridge with given crtid is enabled */
@@ -1306,6 +1342,17 @@ void cartridge_trigger_freeze(void)
 }
 
 /* ------------------------------------------------------------------------- */
+
+/* VIC20CART 2.1 snapshot module format:
+
+   type  | name                 | description
+   -------------------------------------------
+   DWORD | vic20cart_type       |
+   BYTE  | number_of_carts      | number of attached carts
+   ARRAY | cart_ids             | number_of_carts * DWORD cartridge IDs
+
+   followed by individual cartridges modules
+ */
 
 #define VIC20CART_DUMP_MAX_CARTS  16
 

@@ -183,7 +183,7 @@ void monitor_abort(void);
 
 void monitor_check_icount(uint16_t a);
 void monitor_check_icount_interrupt(void);
-void monitor_check_watchpoints(unsigned int lastpc, unsigned int pc);
+void monitor_check_watchpoints(MEMSPACE mem, unsigned int lastpc, unsigned int pc);
 
 void monitor_cpu_type_set(const char *cpu_type);
 void monitor_cpu_type_set_value(int searchcpu);
@@ -248,6 +248,9 @@ void monitor_cpuhistory_store(CLOCK cycle, unsigned int addr, unsigned int op, u
                               uint8_t reg_sp, unsigned int reg_st, MEMSPACE origin);
 void monitor_cpuhistory_fix_p2(unsigned int p2);
 void monitor_memmap_store(unsigned int addr, unsigned int type);
+
+/* upper limit for MonitorChisLines resource, limits the buffer to about 1.2 GByte */
+#define MONITOR_CHIS_LINES_MAX  10000000
 
 /* memmap defines */
 #define MEMMAP_UNINITIALIZED_EXEC (1 << 11)  /* was executed before written to */

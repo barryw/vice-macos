@@ -40,6 +40,7 @@
 #endif
 
 #include "debug.h"
+#include "drive.h"
 #include "cmdline.h"
 #include "interrupt.h"
 #include "log.h"
@@ -80,8 +81,8 @@ static int reu_dma_triggered = 0;
 #define NEED_REG_PC
 
 /* ------------------------------------------------------------------------- */
-
 /* Implement the hack to make opcode fetches faster.  */
+#if USE_MMU_TRANSLATE
 #define JUMP(addr)                                                                         \
     do {                                                                                   \
         reg_pc = (unsigned int)(addr);                                                     \
@@ -89,7 +90,12 @@ static int reu_dma_triggered = 0;
             mem_mmu_translate((unsigned int)(addr), &bank_base, &bank_start, &bank_limit); \
         }                                                                                  \
     } while (0)
-
+#else
+#define JUMP(addr)                                                                         \
+    do {                                                                                   \
+        reg_pc = (unsigned int)(addr);                                                     \
+    } while (0)
+#endif
 /* ------------------------------------------------------------------------- */
 
 int check_ba_low = 0;
@@ -278,6 +284,13 @@ static uint8_t memmap_mem_read(unsigned int addr)
     return (*_mem_read_tab_ptr[(addr) >> 8])((uint16_t)(addr));
 }
 
+static uint8_t memmap_mem_read_opcode(unsigned int addr)
+{
+    check_ba();
+    memmap_mem_update(addr, 0, 0);
+    return (*_mem_read_tab_ptr_opcode[(addr) >> 8])((uint16_t)(addr));
+}
+
 static uint8_t memmap_mem_read_dummy(unsigned int addr)
 {
     check_ba();
@@ -307,6 +320,11 @@ static uint8_t memmap_mem_read_dummy(unsigned int addr)
 #ifndef LOAD
 #define LOAD(addr) \
     memmap_mem_read(addr)
+#endif
+
+#ifndef LOAD_OPCODE
+#define LOAD_OPCODE(addr) \
+    memmap_mem_read_opcode(addr)
 #endif
 
 #ifndef LOAD_DUMMY
@@ -716,6 +734,7 @@ inline static int interrupt_check_irq_delay(interrupt_cpu_status_t *cs,
 unsigned int reg_pc;
 #endif
 
+#if USE_MMU_TRANSLATE
 static bool bank_base_ready = false;
 static uint8_t *bank_base = NULL;
 static int bank_start = 0;
@@ -727,7 +746,9 @@ void maincpu_resync_limits(void)
         mem_mmu_translate(reg_pc, &bank_base, &bank_start, &bank_limit);
     }
 }
+#endif
 
+/* This doesn't return. The thread will directly exit when requested. */
 void maincpu_mainloop(void)
 {
 #define ORIGIN_MEMSPACE (e_comp_space)
@@ -745,12 +766,14 @@ void maincpu_mainloop(void)
     unsigned int reg_pc;
 #endif
 
+#if USE_MMU_TRANSLATE
     /*
      * Enable maincpu_resync_limits functionality .. in the old code
      * this is where the local stack var had its address copied to
      * the global.
      */
     bank_base_ready = true;
+#endif
 
     machine_trigger_reset(MACHINE_RESET_MODE_RESET_CPU);
 
@@ -810,12 +833,15 @@ void maincpu_mainloop(void)
 
         maincpu_int_status->num_dma_per_opcode = 0;
 
+        drive_cycle_hook();
+
         if (maincpu_clk_limit && (maincpu_clk > maincpu_clk_limit)) {
             log_error(maincpu_log, "cycle limit reached.");
             archdep_vice_exit(EXIT_FAILURE);
         }
 
         autostart_advance();
+
 #if 0
         if (CLK > 246171754) {
             debug.maincpu_traceflg = 1;
@@ -880,9 +906,29 @@ unsigned int maincpu_get_sp(void) {
 
 /* ------------------------------------------------------------------------- */
 
-static char snap_module_name[] = "MAINCPU";
+/* MAINC64CPU 1.5 snapshot module format:
+
+   type  | name                 | description
+   ------------------------------------------
+   CLOCK | main clock           |
+   UBYTE | a                    |
+   UBYTE | x                    |
+   UBYTE | y                    |
+   UBYTE | sp                   |
+   WORD  | pc                   |
+   UBYTE | status               |
+   DWORD | last_opcode_info     |
+   DWORD | ane_log_level        |
+   DWORD | lxa_log_level        |
+   DWORD | maincpu_jammed       |
+   DWORD | maincpu_ba_low_flags |
+
+   Note: renamed "MAINCPU" to "MAINC64CPU" in 1.5
+*/
+
+static char snap_module_name[] = "MAINC64CPU";
 #define SNAP_MAJOR 1
-#define SNAP_MINOR 4
+#define SNAP_MINOR 5
 
 int maincpu_snapshot_write_module(snapshot_t *s)
 {

@@ -66,11 +66,15 @@ static char *sid5_address_range = NULL;
 static char *sid6_address_range = NULL;
 static char *sid7_address_range = NULL;
 static char *sid8_address_range = NULL;
+static char *sid9_address_range = NULL;
+static char *sid10_address_range = NULL;
 
 struct engine_s {
     const char *name;
     int engine;
 };
+
+int sid_common_set_engine_model(const char *param, void *extra_param);
 
 static const struct engine_s engine_match[] = {
 #ifdef HAVE_FASTSID
@@ -115,6 +119,7 @@ static const struct engine_s engine_match[] = {
     { "hard", SID_HARDSID },
     { "hs", SID_HARDSID },
 #endif
+/* CAUTION: actually 3 "engines", one per LPT */
 #ifdef HAVE_PARSID
 #if !defined(WINDOWS_COMPILE) || (defined(WINDOWS_COMPILE) && defined(HAVE_LIBIEEE1284))
     { "1024", SID_PARSID },
@@ -129,35 +134,22 @@ static const struct engine_s engine_match[] = {
     { "usbs", SID_USBSID },
     { "us", SID_USBSID },
 #endif
+#ifdef HAVE_RESIDFP
+    { "2048", SID_RESIDFP_6581 },
+    { "residfp", SID_RESIDFP_6581 },
+    { "residfpold", SID_RESIDFP_6581 },
+    { "residfp6581", SID_RESIDFP_6581 },
+    { "2049", SID_RESIDFP_8580 },
+    { "residfpnew", SID_RESIDFP_8580 },
+    { "residfp8580", SID_RESIDFP_8580 },
+    { "2050", SID_RESIDFP_8580D },
+    { "residfpdigital", SID_RESIDFP_8580D },
+    { "residfpd", SID_RESIDFP_8580D },
+    { "residfpnewd", SID_RESIDFP_8580D },
+    { "residfp8580d", SID_RESIDFP_8580D },
+#endif
     { NULL, -1 }
 };
-
-#ifdef HAVE_USBSID
-int us_setparam(const char *param, void *extra_param)
-{
-    if ((!strcmp(((char *)extra_param), "rw")) && (strlen(param) >= 1)) {
-        int r = atoi(param);
-        resources_set_int("SidUSBSIDReadMode", r);
-        usbsid_set_readmode(r);
-    }
-    if ((!strcmp(((char *)extra_param), "audio")) && (strlen(param) >= 1)) {
-        int a = atoi(param);
-        resources_set_int("SidUSBSIDAudioMode", a);
-        usbsid_set_audiomode(a);
-    }
-    if ((!strcmp(((char *)extra_param), "diff")) && (strlen(param) >= 1)) {
-        int d = atoi(param);
-        resources_set_int("SidUSBSIDDiffSize", d);
-        usbsid_set_diffsize(d);
-    }
-    if ((!strcmp(((char *)extra_param), "buff")) && (strlen(param) >= 1)) {
-        int b = atoi(param);
-        resources_set_int("SidUSBSIDBufferSize", b);
-        usbsid_set_buffsize(b);
-    }
-    return 0;
-}
-#endif
 
 int sid_common_set_engine_model(const char *param, void *extra_param)
 {
@@ -203,7 +195,7 @@ static cmdline_option_t sidengine_cmdline_options[] =
     CMDLINE_LIST_END
 };
 
-#ifdef HAVE_RESID
+#if defined (HAVE_RESID) || defined (HAVE_RESIDFP)
 static cmdline_option_t siddtvengine_cmdline_options[] =
 {
     { "-sidenginemodel", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
@@ -225,6 +217,7 @@ static const cmdline_option_t resid_cmdline_options[] =
     { "-residsamp", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "SidResidSampling", NULL,
       "<method>", "reSID sampling method (0: fast, 1: interpolating, 2: resampling, 3: fast resampling)" },
+#ifdef HAVE_RESID
     { "-residpass", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "SidResidPassband", NULL,
       "<percent>", "reSID resampling passband in percentage of total bandwidth (0 - 90)" },
@@ -247,9 +240,29 @@ static const cmdline_option_t resid_cmdline_options[] =
       NULL, NULL, "SidResidEnableRawOutput", (void *)1, NULL, "Enable writing raw reSID output to resid.raw, 16bit little endian data (WARNING: 1MiB per second)." },
     { "+residrawoutput", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
       NULL, NULL, "SidResidEnableRawOutput", (void *)0, NULL, "Disable writing raw reSID output to resid.raw." },
+#endif
+#ifdef HAVE_RESIDFP
+    { "-resid6581oldcaps", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "SidResid6581OldCaps", (void *)1, NULL, "Use old 6581 2200pf caps." },
+    { "+resid6581oldcaps", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "SidResid6581OldCaps", (void *)0, NULL, "Do not use old 6581 2200pf caps." },
+    { "-resid6581filtercurve", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "SidResid6581FilterCurve", NULL,
+      "<number>", "reSIDfp 6581 filter curve setting (0..1000).", },
+    { "-resid6581filterrange", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "SidResid6581FilterRange", NULL,
+      "<number>", "reSIDfp 6581 filter range setting (0..1000).", },
+    { "-resid8580filtercurve", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "SidResid8580FilterCurve", NULL,
+      "<number>", "reSIDfp 8580 filter curve setting (0..1000).", },
+    { "-residcombinedwaveformstrength", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "SidResidCombinedWaveformStrength", NULL,
+      "<number>", "reSIDfp strength of combined waveforms (0..2).", },
+#endif
     CMDLINE_LIST_END
 };
 #endif
+
 
 #ifdef HAVE_HARDSID
 /* FIXME: options are not documented */
@@ -280,7 +293,10 @@ static const cmdline_option_t usbsid_cmdline_options[] =
       "<number divisable by 8>", "Set USBSID-Pico write buffer head -> tail diff size (default: 64)" },
     { "-usbuffsize", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "SidUSBSIDBufferSize", NULL,
-      "<number divisable by 8>", "Set USBSID-Pico write buffer size (default: 8192)" },
+      "<number divisable by 8>", "Set USBSID-Pico write buffer size (default: 8192, use 65536 if write heavy tunes crackle)" },
+    { "-usbsidboards", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "SidUSBSIDBoards", NULL,
+      "<serial,serial,...>", "Open these USBSID-Pico boards in this order, max 4 (default: first board only)" },
     CMDLINE_LIST_END
 };
 #endif
@@ -289,7 +305,7 @@ static cmdline_option_t stereo_cmdline_options[] =
 {
     { "-sidextra", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "SidStereo", NULL,
-      "<amount>", "amount of extra SID chips. (0..3)" },
+      "<amount>", "amount of extra SID chips. (0..7)" },
     { "-sid2address", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "Sid2AddressStart", NULL,
       "<Base address>", NULL },
@@ -311,8 +327,41 @@ static cmdline_option_t stereo_cmdline_options[] =
     { "-sid8address", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "Sid8AddressStart", NULL,
       "<Base address>", NULL },
+    { "-sid9address", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "Sid9AddressStart", NULL,
+      "<Base address>", NULL },
+    { "-sid10address", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "Sid10AddressStart", NULL,
+      "<Base address>", NULL },
     CMDLINE_LIST_END
 };
+
+/* template for -sid2model and up, registered once for each SID but the first */
+static cmdline_option_t sid_chip_model_cmdline_options[] =
+{
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<Model>", "Set the model of that SID (-1: same as the first SID, 0: 6581, 1: 8580, 2: 8580 + digi boost)" },
+    CMDLINE_LIST_END
+};
+
+static int sid_chip_model_cmdline_options_init(void)
+{
+    int chipno;
+    int result;
+
+    for (chipno = 1; chipno < SOUND_SIDS_MAX; chipno++) {
+        sid_chip_model_cmdline_options[0].name = lib_msprintf("-sid%dmodel", chipno + 1);
+        sid_chip_model_cmdline_options[0].resource_name = lib_msprintf("Sid%dModel", chipno + 1);
+        result = cmdline_register_options(sid_chip_model_cmdline_options);
+        lib_free(sid_chip_model_cmdline_options[0].name);
+        lib_free(sid_chip_model_cmdline_options[0].resource_name);
+        if (result < 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
 
 static const cmdline_option_t common_cmdline_options[] =
 {
@@ -348,8 +397,15 @@ static char *generate_sid_address_range(int nr)
         case 7:
             temp3 = lib_strdup("Specify base address for 7th SID. (");
             break;
-        default:
+        case 8:
             temp3 = lib_strdup("Specify base address for 8th SID. (");
+            break;
+        case 9:
+            temp3 = lib_strdup("Specify base address for 9th SID. (");
+            break;
+        default:
+        case 10:
+            temp3 = lib_strdup("Specify base address for 10th SID. (");
             break;
     }
 
@@ -458,6 +514,15 @@ static char *build_sid_cmdline_option(int sid_type)
     }
 #endif
 
+#ifdef HAVE_RESIDFP
+    /* add residfp options if available */
+    if (sid_type != SIDTYPE_SIDCART) {
+        new = util_concat(old, ", 2048: ReSIDfp 6581, 2049: ReSIDfp 8580, 2050: ReSIDfp 8580 + digiboost", NULL);
+        lib_free(old);
+        old = new;
+    }
+#endif
+
     /* add ending bracket */
     new = util_concat(old, ")", NULL);
     lib_free(old);
@@ -536,6 +601,15 @@ static char *build_sid_engine_cmdline_option(int sid_type)
     }
 #endif
 
+#ifdef HAVE_RESIDFP
+    /* add residfp options if available */
+    if (sid_type != SIDTYPE_SIDCART) {
+        new = util_concat(old, ", 8: ReSIDfp", NULL);
+        lib_free(old);
+        old = new;
+    }
+#endif
+
     /* add ending bracket */
     new = util_concat(old, ")", NULL);
     lib_free(old);
@@ -556,14 +630,12 @@ static char *build_sid_model_cmdline_option(int sid_type)
     /* start building up the command-line */
     old = lib_strdup("Specify SID model (");
 
-#if !defined(HAVE_RESID) && defined(HAVE_FASTSID)
+#if defined(HAVE_FASTSID) && !defined(HAVE_RESID) && !defined(HAVE_RESIDFP)
     /* add fast sid options */
     new = util_concat(old, "0: 6581, 1: 8580", NULL);
     lib_free(old);
     old = new;
-#endif
-
-#if defined(HAVE_RESID) && !defined(HAVE_FASTSID)
+#elif defined(HAVE_RESID) || defined(HAVE_RESIDFP)
     /* add resid options if available */
     if (sid_type != SIDTYPE_SIDCART) {
         new = util_concat(old, "0: 6581, 1: 8580, 2: 8580 + digiboost", NULL);
@@ -590,7 +662,7 @@ static char *build_sid_model_cmdline_option(int sid_type)
 
 int sid_cmdline_options_init(int sid_type)
 {
-#ifdef HAVE_RESID
+#if defined(HAVE_RESID) || defined(HAVE_RESIDFP)
     if (sid_type == SIDTYPE_SIDDTV) {
         siddtvengine_cmdline_options[0].description = build_sid_cmdline_option(SIDTYPE_SIDDTV);
         siddtvengine_cmdline_options[1].description = build_sid_engine_cmdline_option(SIDTYPE_SIDDTV);
@@ -615,7 +687,7 @@ int sid_cmdline_options_init(int sid_type)
     }
 #endif
 
-#ifdef HAVE_RESID
+#if defined(HAVE_RESID) || defined(HAVE_RESIDFP)
     if (cmdline_register_options(resid_cmdline_options) < 0) {
         return -1;
     }
@@ -649,6 +721,8 @@ int sid_cmdline_options_init(int sid_type)
         sid6_address_range = generate_sid_address_range(6);
         sid7_address_range = generate_sid_address_range(7);
         sid8_address_range = generate_sid_address_range(8);
+        sid9_address_range = generate_sid_address_range(9);
+        sid10_address_range = generate_sid_address_range(10);
 
         stereo_cmdline_options[1].description = sid2_address_range;
         stereo_cmdline_options[2].description = sid3_address_range;
@@ -657,9 +731,13 @@ int sid_cmdline_options_init(int sid_type)
         stereo_cmdline_options[5].description = sid6_address_range;
         stereo_cmdline_options[6].description = sid7_address_range;
         stereo_cmdline_options[7].description = sid8_address_range;
-
+        stereo_cmdline_options[8].description = sid9_address_range;
+        stereo_cmdline_options[9].description = sid10_address_range;
 
         if (cmdline_register_options(stereo_cmdline_options) < 0) {
+            return -1;
+        }
+        if (sid_chip_model_cmdline_options_init() < 0) {
             return -1;
         }
     }
@@ -668,14 +746,19 @@ int sid_cmdline_options_init(int sid_type)
 
 void sid_cmdline_options_shutdown(void)
 {
+    sid_resources_shutdown();
+
+    /* sidengine_cmdline_options[0].description */
     if (sid_return) {
         lib_free(sid_return);
         sid_return = NULL;
     }
+    /* sidengine_cmdline_options[1].description */
     if (sid_return_engine) {
         lib_free(sid_return_engine);
         sid_return_engine = NULL;
     }
+    /* sidengine_cmdline_options[2].description */
     if (sid_return_model) {
         lib_free(sid_return_model);
         sid_return_model = NULL;
@@ -707,5 +790,13 @@ void sid_cmdline_options_shutdown(void)
     if (sid8_address_range) {
         lib_free(sid8_address_range);
         sid8_address_range = NULL;
+    }
+    if (sid9_address_range) {
+        lib_free(sid9_address_range);
+        sid9_address_range = NULL;
+    }
+    if (sid10_address_range) {
+        lib_free(sid10_address_range);
+        sid10_address_range = NULL;
     }
 }

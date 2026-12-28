@@ -1150,7 +1150,7 @@ static void http_get_alarm_handler(CLOCK offset, void *data)
         curl_easy_cleanup(msg->easy_handle);
     }
     curl_multi_cleanup(cm);
-    curl_global_cleanup();
+    /* curl_global_cleanup(); removing this line fixes: 2268 */
     alarm_unset(http_get_alarm);
     memset(httpbuffer, 0, httpbufferptr);
     big_load = 0;
@@ -1490,7 +1490,7 @@ static int http_expand_url(char *final_url)
     }
 
     /* see below, noprintables in pid=.. need to be overruled, otherwise libcurl complains */
-    p = strstr((const char *)commandbuffer, "&pid=");
+    p = (char*)strstr((const char *)commandbuffer, "&pid=");
     if (p != NULL) {
         if (!isprint((unsigned char)*(p+5))) {
             wic64_log(CONS_COL_NO, "%s: patching &pid=X.", __FUNCTION__);
@@ -2779,10 +2779,10 @@ static void userport_wic64_reset(void)
 
 /* ---------------------------------------------------------------------*/
 
-/* USERPORT_WIC64 snapshot module format:
+/* UPWIC64 snapshot module format:
 
    type  | name           | description
-   -----------------------------
+   ------------------------------------
    BYTE  | input_state    |
    BYTE  | input_length   |
 */

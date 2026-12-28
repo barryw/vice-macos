@@ -51,6 +51,7 @@
 #include "drive.h"
 #include "fliplist.h"
 #include "fsdevice.h"
+#include "fsdrive.h"
 #include "gfxoutput.h"
 #include "iecdrive.h"
 #include "init.h"
@@ -432,12 +433,6 @@ int machine_resources_init(void)
         init_resource_fail("debug cart");
         return -1;
     }
-#if defined(USE_MPG123) && defined (HAVE_GLOB_H)
-    if (userport_funmp3_resources_init() < 0) {
-        init_resource_fail("funmp3 cart");
-        return -1;
-    }
-#endif
     return 0;
 }
 
@@ -780,6 +775,8 @@ void machine_specific_powerup(void)
 /* PET-specific initialization.  */
 void machine_specific_reset(void)
 {
+    /* real drives are reset via the IFC line, so do the same for virtual ones */
+    fsdrive_reset();
     pia1_reset();
     pia2_reset();
     viacore_reset(machine_context.via);

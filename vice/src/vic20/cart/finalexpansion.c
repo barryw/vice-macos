@@ -931,6 +931,19 @@ int finalexpansion_cmdline_options_init(void)
 
 /* ------------------------------------------------------------------------- */
 
+/* FINALEXPANSION 2.0 snapshot module format:
+
+   type  | name             | description
+   --------------------------------------
+   BYTE  | register_a       |
+   BYTE  | register_b       |
+   BYTE  | lock_bit         |
+   ARRAY | cart_ram         | CART_RAM_SIZE
+   ARRAY | flash_data       | CART_ROM_SIZE
+
+   followed by flash040 snapshot module
+*/
+
 #define VIC20CART_DUMP_VER_MAJOR   2
 #define VIC20CART_DUMP_VER_MINOR   0
 #define SNAP_MODULE_NAME  "FINALEXPANSION"
@@ -1015,10 +1028,16 @@ int finalexpansion_snapshot_read_module(snapshot_t *s)
         return -1;
     }
 
+    if (export_add(&export_res) < 0) {
+        return -1;
+    }
+
     mem_cart_blocks = VIC_CART_RAM123 |
                       VIC_CART_BLK1 | VIC_CART_BLK2 | VIC_CART_BLK3 | VIC_CART_BLK5 |
                       VIC_CART_IO2 | VIC_CART_IO3;
     mem_initialize_memory();
+
+    finalexpansion_list_item = io_source_register(&finalexpansion_device);
 
     /* set filetype to none */
     finalexpansion_filename = NULL;

@@ -52,7 +52,7 @@ const char *file_chooser_pattern_all[] = {
 /** \brief  Patterns for cartridge images
  */
 const char *file_chooser_pattern_cart[] = {
-    "*.[cC][rR][tT]", "*.[bB][iI]nN]", NULL
+    "*.[cC][rR][tT]", "*.[bB][iI][nN]", NULL
 };
 
 /** \brief  Patterns for disk images
@@ -110,8 +110,8 @@ const char *file_chooser_pattern_program[] = {
 /** \brief  Patterns for PSID/SID/MUS files
  */
 const char *file_chooser_pattern_sid[] = {
-    "*.[sD][iI][dD]",
-    "*.[pP][sD][iI][dD]",
+    "*.[sS][iI][dD]",
+    "*.[pP][sS][iI][dD]",
     "*.[mM][uU][sS]",
     NULL
 };
@@ -137,7 +137,7 @@ const char *file_chooser_pattern_archive[] = {
  *      for the extensions supported
  */
 const char *file_chooser_pattern_compressed[] = {
-    "*7[zZ]", "*.[bB][zZ]2", "*.[gG][zZ]", ".[rR][aA][rR]",
+    "*.7[zZ]", "*.[bB][zZ]2", "*.[gG][zZ]", "*.[rR][aA][rR]",
     "*.[zZ]", "*.[zZ][iI][pP]", NULL
 };
 
@@ -145,6 +145,12 @@ const char *file_chooser_pattern_compressed[] = {
 /** \brief  Patterns for hotkeys files */
 const char *file_chooser_pattern_hotkeys[] = {
     "*.vhk", NULL
+};
+
+
+/** \brief  Patterns for joymap files */
+const char *file_chooser_pattern_joymap[] = {
+    "*.vjm", NULL
 };
 
 
@@ -228,6 +234,12 @@ const ui_file_filter_t file_chooser_filter_snapshot = {
 const ui_file_filter_t file_chooser_filter_hotkeys = {
     "Hotkeys files",
     file_chooser_pattern_hotkeys
+};
+
+/** \brief  Filter for joymap files */
+const ui_file_filter_t file_chooser_filter_joymap = {
+    "Joymap files",
+    file_chooser_pattern_joymap
 };
 
 /** \brief  Create a GtkFileFilter instance from \a filter

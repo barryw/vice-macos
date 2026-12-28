@@ -457,7 +457,7 @@ static void cia_ifr_current(cia_context_t *cia_context, CLOCK rclk, int what)
 {
     /*
      * Check if Timer A/B alarms for this cycle are still scheduled.
-     * This check should be needed if all callers are careful,
+     * This check should not be needed if all callers are careful,
      * but is left as a consistency check.
      * Another consistency check could be that ->ifr_clock == rclk.
      */
@@ -689,6 +689,11 @@ void ciacore_reset(cia_context_t *cia_context)
  */
 static inline void strange_extra_sdr_flags(cia_context_t *cia_context, CLOCK rclk, uint8_t byte)
 {
+    if ((cia_context->sr_bits > 1 && cia_context->sr_bits < 15) ||
+        (cia_context->sr_bits == 15 && !(cia_context->sdr_delay & CIA_SDR_CNT2))) {
+        schedule_sdr_alarm(cia_context, rclk, CIA_SDR_SET_SDR_IRQ2);
+    }
+
     if ((byte & CIA_CRA_SPMODE_OUT) == CIA_CRA_SPMODE_IN) {
         /* Switching from output to input */
         bool forceFinish = false;
@@ -696,9 +701,9 @@ static inline void strange_extra_sdr_flags(cia_context_t *cia_context, CLOCK rcl
         uint32_t sdr_delay = cia_context->sdr_delay;
         uint32_t cnt_delay = sdr_delay;
 
-        if (cia_context->model == CIA_MODEL_6526) {
+        /* if (cia_context->model == CIA_MODEL_6526_4485) {
             cnt_wanted = (CIA_SDR_CNT0 | CIA_SDR_CNT1 | CIA_SDR_CNT2);
-        } else {
+        } else */ {
             cnt_wanted = (               CIA_SDR_CNT1 | CIA_SDR_CNT2);
         }
         forceFinish = (cnt_delay & cnt_wanted) != cnt_wanted;
@@ -1601,15 +1606,18 @@ static void ciacore_async_interrupt(cia_context_t *cia_context, int flag)
      * since we're totally async here.
      */
     CLOCK idleclk = alarm_clk(cia_context->idle_alarm);
-    if (idleclk > rclk + 1) {
+    if (idleclk != rclk + 1) {
         /*
-         * If not already scheduled for the near future, re-schedule
-         * it sooner. We could schedule it for rclk+0 if we could be
-         * sure it won't be scheduled twice then (but we can't).
+         * If not already scheduled for the next cycle, re-schedule it
+         * there. We could schedule it for rclk+0 if we could be sure it
+         * won't be scheduled twice then (but we can't).
+         * Also when it is due sooner: an idle alarm at or before rclk
+         * that has not run yet would run with a clock older than
+         * ifr_clock, which cia_set_irq_flag() just caught up to rclk, so
+         * ciacore_idle() would skip cia_ifr_current() and the new flag
+         * would raise no interrupt until the next one.
          */
         alarm_set(cia_context->idle_alarm, rclk + 1);
-    } else {
-        DBG(("ciacore_async_interrupt: idleclk == rclk + %ld", (long)(idleclk - rclk)));
     }
 }
 
@@ -1837,6 +1845,18 @@ static void ciacore_intsdr_entry(CLOCK offset, void *data)
     cia_ifr_catchup(cia_context, rclk);
     if (cia_context->ifr_clock == rclk) { /* don't call it twice */
         cia_ifr_current(cia_context, rclk, CIA_IFR_CUR_NXT);
+    } else if (cia_context->new_irqflags) {
+        /*
+         * Another alarm of this CIA (timer A/B, idle) has already run the
+         * IFR delay line for this cycle, before the SDR flag was set. Make
+         * sure the next cycle is run soon, or the new flag would only be
+         * seen at the next CIA event (up to CIA_MAX_IDLE_CYCLES later).
+         * See ciacore_inttod_entry().
+         */
+        CLOCK idleclk = alarm_clk(cia_context->idle_alarm);
+        if (idleclk == 0 || idleclk > cia_context->ifr_clock) {
+            alarm_set(cia_context->idle_alarm, cia_context->ifr_clock);
+        }
     }
 }
 
@@ -1897,7 +1917,8 @@ static void ciacore_inttod(CLOCK offset, void *data)
         cia_context->power_ticks += cia_context->todticks;
     }
 
-    cia_context->todclk = *(cia_context->clk_ptr) + cia_context->todticks;
+    /* schedule relative to when this tick was due */
+    cia_context->todclk = rclk + cia_context->todticks;
     alarm_set(cia_context->tod_alarm, cia_context->todclk);
 
     if (!(cia_context->todstopped)) {
@@ -2011,6 +2032,17 @@ static void ciacore_inttod_entry(CLOCK offset, void *data)
     cia_ifr_catchup(cia_context, rclk);
     if (cia_context->ifr_clock == rclk) { /* don't call it twice */
         cia_ifr_current(cia_context, rclk, CIA_IFR_CUR_NXT);
+    } else if (cia_context->new_irqflags) {
+        /*
+         * Another alarm of this CIA (timer A/B) has already run the IFR
+         * delay line for this cycle, before the TOD alarm flag was set.
+         * Make sure the next cycle is run soon, or the new flag would only
+         * be seen at the next CIA event (up to CIA_MAX_IDLE_CYCLES later).
+         */
+        CLOCK idleclk = alarm_clk(cia_context->idle_alarm);
+        if (idleclk == 0 || idleclk > cia_context->ifr_clock) {
+            alarm_set(cia_context->idle_alarm, cia_context->ifr_clock);
+        }
     }
 }
 
@@ -2132,85 +2164,60 @@ void ciacore_shutdown(cia_context_t *cia_context)
 }
 
 /* -------------------------------------------------------------------------- */
-/* The dump format has a module header and the data generated by the
- * chip...
- *
- * The version of this dump description is 2.5
- */
 
 #define CIA_DUMP_VER_MAJOR      2
-#define CIA_DUMP_VER_MINOR      5
+#define CIA_DUMP_VER_MINOR      6
 
-/*
- * The dump data:
- *
- * UBYTE        ORA
- * UBYTE        ORB
- * UBYTE        DDRA
- * UBYTE        DDRB
- * UWORD        TA
- * UWORD        TB
- * UBYTE        TOD_TEN         current value
- * UBYTE        TOD_SEC
- * UBYTE        TOD_MIN
- * UBYTE        TOD_HR
- * UBYTE        SDR
- * UBYTE        IER             enabled interrupts mask
- * UBYTE        CRA
- * UBYTE        CRB
- *
- * UWORD        TAL             latch value
- * UWORD        TBL             latch value
- * UBYTE        IFR             interrupts currently active
- * UBYTE        PBSTATE         bit6/7 reflect PB6/7 toggle state
- *                              bit 2/3 reflect port bit state
- * UBYTE        SRHBITS         number of half-bits to still shift in/out SDR
- * UBYTE        ALARM_TEN
- * UBYTE        ALARM_SEC
- * UBYTE        ALARM_MIN
- * UBYTE        ALARM_HR
- *
- * UBYTE        READICR         clk - when ICR was read last + 128
- * UBYTE        TODLATCHED      0=running, 1=latched, 2=stopped (writing)
- * UBYTE        TODL_TEN                latch value
- * UBYTE        TODL_SEC
- * UBYTE        TODL_MIN
- * UBYTE        TODL_HR
- * DWORD        TOD_TICKS       clk ticks till next tenth of second
- *
- * UBYTE        IRQ             0=IRQ line inactive, 1=IRQ line active
- *
- *                              These bits have been added in V1.1
- *
- * WORD         TA              Timer A state bits (see ciatimer.h)
- * WORD         TB              Timer B state bits (see ciatimer.h)
- *
- *                              These bits have been added in V1.2
- *
- * BYTE         SHIFTER         actual shift register (original data)
- * BYTE         SDR_VALID       data in SDR valid to be shifted
- *
- * BYTE         irq_enabled     IRQ enabled
- *
- * BYTE         todtickcounter  TOD tick counter
- *
- *                              These bits have been added in V2.3
- *
- * BYTE         SHIFTER_HI      high byte of SHIFTER
- * BYTE         SDR_ALARM       if an sdr_alarm is pending and when
- * BYTE         SP_CNT_IN       input state of SP and CNT
- *
- *                              These bits have been added in V2.4
- *
- * DWORD        SDR_DELAY       event/history bits for the serial data register
- * BYTE         SP_CNT_OUT      output state of SP and CNT
- *
- *                              These bits have been added in V2.5
- *
- * DWORD        IFR_DELAY       event/history bits for the interrupt flag reg.
- * BYTE         ACK_IRQFLAGS    flags in IFR to acknowledge, i.e. clear.
- * BYTE         NEW_IRQFLAGS    new flags in IFR that were set recently.
- */
+/* CIA 2.6 snapshot module format:
+
+   type  | name             |Version|  description
+   -------------------------------------------------
+   UBYTE | ORA              |       | Output register A
+   UBYTE | ORB              |       | Output register B
+   UBYTE | DDRA             |       | Data direction register A
+   UBYTE | DDRB             |       | Data direction register B
+   UWORD | TA               |       | Timer A counter value
+   UWORD | TB               |       | Timer B counter value
+   UBYTE | TOD_TEN          |       | Time of Day - current tenth of second
+   UBYTE | TOD_SEC          |       | Time of Day - current seconds
+   UBYTE | TOD_MIN          |       | Time of Day - current minutes
+   UBYTE | TOD_HR           |       | Time of Day - current hours
+   UBYTE | SDR              |       | contents of shift register
+   UBYTE | IER              |       | mask of enabled interrupt masks
+   UBYTE | CRA              |       | Control register A
+   UBYTE | CRB              |       | Control register B
+   UWORD | TAL              |       | Timer A latch value
+   UWORD | TBL              |       | Timer B latch value
+   UBYTE | IFR              |       | mask of currently active interrupts
+   UBYTE | PBSTATE          |       | Bit 6/7 reflect the PB6/7 toggle bit state.Bit 2/3 reflect the corresponding port bit state.
+   UBYTE | SRHBITS          |       | number of half-bits to still shift in/out SDR
+   UBYTE | ALARM_TEN        |       | Time of Day - alarm tenth of second
+   UBYTE | ALARM_SEC        |       | Time of Day - alarm seconds
+   UBYTE | ALARM_MIN        |       | Time of Day - alarm minutes
+   UBYTE | ALARM_HR         |       | Time of Day - alarm hours
+   UBYTE | READICR          |       | current clock minus the clock when ICR was read last plus 128.
+   UBYTE | TODLATCHED       |       | Bit 0: 1= latched for reading, Bit 1: 2=stopped for writing
+   UBYTE | TODL_TEN         |       | Time of Day - latched tenth of second
+   UBYTE | TODL_SEC         |       | Time of Day - latched seconds
+   UBYTE | TODL_MIN         |       | Time of Day - latched minutes
+   UBYTE | TODL_HR          |       | Time of Day - latched hours
+   DWORD | TOD_TICKS        |       | clk ticks till next tenth of second
+   UBYTE | IRQ              |       | 0=IRQ line inactive, 1=IRQ line active
+   WORD  | TA state         | 1.1+  | Timer A state bits (see ciatimer.h)
+   WORD  | TB state         | 1.1+  | Timer B state bits (see ciatimer.h)
+   BYTE  | SHIFTER          | 1.2+  | actual shift register (original data)
+   BYTE  | SDR_VALID        | 1.2+  | data in SDR valid to be shifted
+   BYTE  | irq_enabled      | 1.2+  | IRQ enabled
+   BYTE  | todtickcounter   | 1.2+  | TOD tick counter
+   BYTE  | SHIFTER_HI       | 2.3+  | high byte of SHIFTER
+   BYTE  | SDR_ALARM        | 2.3+  | if an sdr_alarm is pending and when
+   BYTE  | SP_CNT_IN        | 2.3+  | input state of SP and CNT
+   DWORD | SDR_DELAY        | 2.4+  | event/history bits for the serial data register
+   BYTE  | SP_CNT_OUT       | 2.4+  | output state of SP and CNT
+   DWORD | IFR_DELAY        | 2.5+  | event/history bits for the interrupt flag reg.
+   BYTE  | ACK_IRQFLAGS     | 2.5+  | flags in IFR to acknowledge, i.e. clear. (BYTE in 2.6+, DOUBLE in 2.5)
+   BYTE  | NEW_IRQFLAGS     | 2.5+  | new flags in IFR that were set recently. (BYTE in 2.6+, DOUBLE in 2.5)
+*/
 
 /* FIXME!!!  Error check.  */
 int ciacore_snapshot_write_module(cia_context_t *cia_context, snapshot_t *s)
@@ -2222,7 +2229,9 @@ int ciacore_snapshot_write_module(cia_context_t *cia_context, snapshot_t *s)
     cia_update_ta(cia_context, rclk);
     cia_update_tb(cia_context, rclk);
     cia_ifr_catchup(cia_context, rclk);
-    cia_ifr_current(cia_context, rclk, CIA_IFR_CURRENT);
+    if (cia_context->ifr_clock == rclk) { /* don't call it twice */
+        cia_ifr_current(cia_context, rclk, CIA_IFR_CURRENT);
+    }
 
     m = snapshot_module_create(s, cia_context->myname,
                                (uint8_t)CIA_DUMP_VER_MAJOR,
@@ -2337,8 +2346,8 @@ int ciacore_snapshot_write_module(cia_context_t *cia_context, snapshot_t *s)
     /* 2.5 */
 
     SMW_DW(m, cia_context->ifr_delay);    /* IFR_DELAY */
-    SMW_DB(m, cia_context->ack_irqflags); /* ACK_IRQFLAGS */
-    SMW_DB(m, cia_context->new_irqflags); /* NEW_IRQFLAGS */
+    SMW_B(m, (uint8_t)cia_context->ack_irqflags); /* ACK_IRQFLAGS */
+    SMW_B(m, (uint8_t)cia_context->new_irqflags); /* NEW_IRQFLAGS */
     /*
      * We don't need to save ifr_clock, since we made sure it
      * is up to date, i.e. equal to rclk.
@@ -2538,10 +2547,21 @@ int ciacore_snapshot_read_module(cia_context_t *cia_context, snapshot_t *s)
         cia_context->ifr_delay = dword;
         cia_context->ifr_clock = rclk + 1;
 
-        SMR_B(m, &byte);        /* ACK_IRQFLAGS */
-        cia_context->ack_irqflags = byte;
-        SMR_B(m, &byte);        /* NEW_IRQFLAGS */
-        cia_context->new_irqflags = byte;
+        if (vminor == 5) {
+            /* 2.5 wrote these as doubles */
+            double db = 0.0;
+
+            SMR_DB(m, &db);     /* ACK_IRQFLAGS */
+            cia_context->ack_irqflags = (db >= 0.0 && db < 256.0) ? (uint8_t)db : 0;
+            db = 0.0;
+            SMR_DB(m, &db);     /* NEW_IRQFLAGS */
+            cia_context->new_irqflags = (db >= 0.0 && db < 256.0) ? (uint8_t)db : 0;
+        } else {
+            SMR_B(m, &byte);    /* ACK_IRQFLAGS */
+            cia_context->ack_irqflags = byte;
+            SMR_B(m, &byte);    /* NEW_IRQFLAGS */
+            cia_context->new_irqflags = byte;
+        }
 
         cia_ifr_current(cia_context, rclk, CIA_IFR_NEXT);
     }

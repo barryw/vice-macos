@@ -130,6 +130,11 @@ static int fsdevice_flush_mkdir(vdrive_t *vdrive, char *arg)
 
     DBG(("fsdevice_flush_mkdir '%s'\n", arg));
 
+    /* no name given */
+    if (arg == NULL || *arg == '\0') {
+        return CBMDOS_IPE_SYNTAX;
+    }
+
     /* get proper FS device path */
     prefix = fsdevice_get_path(vdrive->unit);
 
@@ -197,6 +202,11 @@ static int fsdevice_flush_rmdir(vdrive_t *vdrive, char *arg)
     char *path = util_concat(prefix, ARCHDEP_DIR_SEP_STR, arg, NULL);
 
     DBG(("fsdevice_flush_rmdir '%s'\n", arg));
+
+    /* no name given */
+    if (arg == NULL || *arg == '\0') {
+        return CBMDOS_IPE_SYNTAX;
+    }
 
     /* FIXME: rmdir() can set a lot of different errors codes, so this probably
      *        is a little naive
@@ -341,37 +351,37 @@ static void get4args(char *realarg, unsigned int *a1, unsigned int *a2, unsigned
         cmd++;
     }
     cmd = realarg;
-    while ((*cmd == ' ') && (cmd != 0)) {
+    while ((*cmd == ' ') && (*cmd != 0)) {
         cmd++;
     }
     if (a1) {
         *a1 = atoi(cmd);
     }
 
-    while ((*cmd != ' ') && (cmd != 0)) {
+    while ((*cmd != ' ') && (*cmd != 0)) {
         cmd++;
     }
-    while ((*cmd == ' ') && (cmd != 0)) {
+    while ((*cmd == ' ') && (*cmd != 0)) {
         cmd++;
     }
     if (a2) {
         *a2 = atoi(cmd);
     }
 
-    while ((*cmd != ' ') && (cmd != 0)) {
+    while ((*cmd != ' ') && (*cmd != 0)) {
         cmd++;
     }
-    while ((*cmd == ' ') && (cmd != 0)) {
+    while ((*cmd == ' ') && (*cmd != 0)) {
         cmd++;
     }
     if (a3) {
         *a3 = atoi(cmd);
     }
 
-    while ((*cmd != ' ') && (cmd != 0)) {
+    while ((*cmd != ' ') && (*cmd != 0)) {
         cmd++;
     }
-    while ((*cmd == ' ') && (cmd != 0)) {
+    while ((*cmd == ' ') && (*cmd != 0)) {
         cmd++;
     }
     if (a4) {
@@ -551,6 +561,11 @@ static int fsdevice_flush_position(vdrive_t *vdrive, char *buf, int length)
     DBG(("fsdevice_flush_position: secadr=%d  recno=%d  pos=%d\n", channel, recno, position));
     bufinfo = &fsdevice_dev[dnr].bufinfo[channel];
 
+    /* the channel must be open (e.g. not a closed REL file) */
+    if (bufinfo->fileio_info == NULL) {
+        return CBMDOS_IPE_NO_CHANNEL;
+    }
+
     return fsdevice_relative_switch_record(vdrive, bufinfo, recno, position);
 }
 
@@ -588,7 +603,7 @@ void fsdevice_flush(vdrive_t *vdrive, unsigned int secondary)
         if (fsdevice_dev[dnr].cmdbuf[2] == 'R') {
             er = vdrive_command_memory_read(vdrive, &fsdevice_dev[dnr].cmdbuf[5], addr, length);
             /* don't set status for M-R, return memory data */
-            length = fsdevice_dev[dnr].cmdbuf[5];
+            length = p->length;
             memcpy(fsdevice_dev[dnr].errorl, p->buffer, length + 1);
             fsdevice_dev[dnr].elen = length + 1;
             fsdevice_dev[dnr].eptr = 0;
@@ -769,7 +784,7 @@ void fsdevice_flush(vdrive_t *vdrive, unsigned int secondary)
     } else if (*cmd == 's' && arg != NULL) {
         /* FIXME: a comma seperated list of files is not handled at all */
         realname = fsdevice_expand_shortname(vdrive, realarg);
-        er = fsdevice_flush_scratch(vdrive, realarg);
+        er = fsdevice_flush_scratch(vdrive, realname);
         lib_free(realname);
     }
 

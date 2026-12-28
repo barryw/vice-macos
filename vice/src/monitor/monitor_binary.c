@@ -55,6 +55,7 @@
 #include "mon_memmap.h"
 #include "mon_breakpoint.h"
 #include "mon_file.h"
+#include "mon_input.h"
 #include "mon_register.h"
 
 #include "version.h"
@@ -105,6 +106,7 @@ enum t_binary_command {
     e_MON_CMD_ADVANCE_INSTRUCTIONS = 0x71,
     e_MON_CMD_KEYBOARD_FEED = 0x72,
     e_MON_CMD_EXECUTE_UNTIL_RETURN = 0x73,
+    e_MON_CMD_KEYMATRIX_SET = 0x74,
 
     e_MON_CMD_PING = 0x81,
     e_MON_CMD_BANKS_AVAILABLE = 0x82,
@@ -116,6 +118,7 @@ enum t_binary_command {
     e_MON_CMD_PALETTE_GET = 0x91,
 
     e_MON_CMD_JOYPORT_SET = 0xa2,
+    e_MON_CMD_JOYSTICK_SET = 0xa3,
 
     e_MON_CMD_USERPORT_SET = 0xb2,
 
@@ -154,6 +157,7 @@ enum t_binary_response {
     e_MON_RESPONSE_ADVANCE_INSTRUCTIONS = 0x71,
     e_MON_RESPONSE_KEYBOARD_FEED = 0x72,
     e_MON_RESPONSE_EXECUTE_UNTIL_RETURN = 0x73,
+    e_MON_RESPONSE_KEYMATRIX_SET = 0x74,
 
     e_MON_RESPONSE_PING = 0x81,
     e_MON_RESPONSE_BANKS_AVAILABLE = 0x82,
@@ -165,6 +169,7 @@ enum t_binary_response {
     e_MON_RESPONSE_PALETTE_GET = 0x91,
 
     e_MON_RESPONSE_JOYPORT_SET = 0xa2,
+    e_MON_RESPONSE_JOYSTICK_SET = 0xa3,
 
     e_MON_RESPONSE_USERPORT_SET = 0xb2,
 
@@ -309,6 +314,7 @@ static unsigned char *write_uint32(uint32_t input, unsigned char *output) {
     return output + 4;
 }
 
+#ifdef FEATURE_CPUMEMHISTORY
 /*! \internal \brief Write uint64 to buffer and return pointer to byte after */
 static unsigned char *write_uint64(uint64_t input, unsigned char *output) {
     for (int i = 0 ; i < 8 ; i++) {
@@ -317,6 +323,7 @@ static unsigned char *write_uint64(uint64_t input, unsigned char *output) {
 
     return output + 8;
 }
+#endif
 
 /*! \internal \brief Write string to buffer and return pointer to byte after */
 static unsigned char *write_string(uint8_t length, unsigned char *input, unsigned char *output) {
@@ -328,7 +335,8 @@ static unsigned char *write_string(uint8_t length, unsigned char *input, unsigne
 
 /*! \internal \brief Read 32bit little endian value from buffer to uint32 value */
 static uint32_t little_endian_to_uint32(unsigned char *input) {
-    return (input[3] << 24) + (input[2] << 16) + (input[1] << 8) + input[0];
+    return ((uint32_t)input[3] << 24) + ((uint32_t)input[2] << 16)
+           + ((uint32_t)input[1] << 8) + input[0];
 }
 
 /*! \internal \brief Read 16bit little endian value from buffer to uint16 value */
@@ -483,6 +491,7 @@ static void monitor_binary_response_register_info(uint32_t request_id, MEMSPACE 
     monitor_binary_response(response_size, e_MON_RESPONSE_REGISTER_INFO, e_MON_ERR_OK, request_id, response);
 
     lib_free(response);
+    lib_free(regs);
 }
 
 /*! \internal \brief called when the monitor is opened */
@@ -698,6 +707,7 @@ static void monitor_binary_process_condition_set(binary_command_t *command)
 
     if (parse_and_execute_line(cmd) != 0) {
         monitor_binary_error(e_MON_ERR_CMD_FAILURE, command->request_id);
+        lib_free(cmd);
         return;
     }
 
@@ -761,6 +771,46 @@ static void monitor_binary_process_keyboard_feed(binary_command_t *command)
     monitor_binary_response(0, e_MON_RESPONSE_KEYBOARD_FEED, e_MON_ERR_OK, command->request_id, NULL);
 }
 
+/* row value selecting the RESTORE key instead of a matrix position */
+#define BINARY_KEYMATRIX_ROW_RESTORE 0xff
+
+static void monitor_binary_process_keymatrix_set(binary_command_t *command)
+{
+    unsigned char *body = command->body;
+    int ret;
+    uint8_t row;
+    uint8_t col;
+    uint8_t state;
+    uint16_t frames;
+
+    if (command->length < 5) {
+        monitor_binary_error(e_MON_ERR_CMD_INVALID_LENGTH, command->request_id);
+        return;
+    }
+
+    row = body[0];
+    col = body[1];
+    state = body[2];
+    frames = little_endian_to_uint16(&body[3]);
+
+    if (state > 1) {
+        monitor_binary_error(e_MON_ERR_INVALID_PARAMETER, command->request_id);
+        return;
+    }
+
+    if (row == BINARY_KEYMATRIX_ROW_RESTORE) {
+        ret = mon_keymatrix_restore(state ? e_ON : e_OFF, (int)frames);
+    } else {
+        ret = mon_keymatrix_set((int)row, (int)col, state ? e_ON : e_OFF, (int)frames);
+    }
+    if (ret < 0) {
+        monitor_binary_error(e_MON_ERR_INVALID_PARAMETER, command->request_id);
+        return;
+    }
+
+    monitor_binary_response(0, e_MON_RESPONSE_KEYMATRIX_SET, e_MON_ERR_OK, command->request_id, NULL);
+}
+
 static void monitor_binary_process_execute_until_return(binary_command_t *command)
 {
     mon_instruction_return();
@@ -822,6 +872,7 @@ static void monitor_binary_process_registers_set(binary_command_t *command)
     MEMSPACE memspace;
     uint16_t count = little_endian_to_uint16(&body[1]);
 
+    /* quick check for reasonable commands */
     if (command->length < header_size + count * (3 + 1)) {
         monitor_binary_error(e_MON_ERR_CMD_INVALID_LENGTH, command->request_id);
         return;
@@ -839,13 +890,18 @@ static void monitor_binary_process_registers_set(binary_command_t *command)
 
     for (i = 0; i < count; i++) {
         uint8_t item_size = body_cursor[0];
-        uint8_t reg_id = body_cursor[1];
-        uint16_t reg_val = little_endian_to_uint16(&body_cursor[2]);
+        uint8_t reg_id;
+        uint16_t reg_val;
 
-        if (item_size < 3) {
+        /* exact check to guard against unreasonable commands */
+        if (item_size < 3 ||
+            (uint32_t)(body_cursor - body) + item_size + 1 > command->length) {
             monitor_binary_error(e_MON_ERR_CMD_INVALID_LENGTH, command->request_id);
             return;
         }
+
+        reg_id = body_cursor[1];
+        reg_val = little_endian_to_uint16(&body_cursor[2]);
 
         if (!mon_register_valid(memspace, (int)reg_id)) {
             monitor_binary_error(e_MON_ERR_OBJECT_MISSING, command->request_id);
@@ -929,6 +985,7 @@ static void monitor_binary_process_resource_get(binary_command_t *command)
     if( resource_name_length < 1 ||
         command->length < 1 + resource_name_length) {
         monitor_binary_error(e_MON_ERR_CMD_INVALID_LENGTH, command->request_id);
+        return;
     }
 
     /* Change if more fields added */
@@ -1176,6 +1233,7 @@ static void monitor_binary_process_registers_available(binary_command_t *command
 
     lib_free(response);
     lib_free(item_sizes);
+    lib_free(regs);
 }
 
 static void monitor_binary_screenshot_line_data(screenshot_t *screenshot, uint8_t *data,
@@ -1269,11 +1327,24 @@ static void monitor_binary_process_display_get(binary_command_t *command)
     screenshot.height = screenshot.last_displayed_line - screenshot.first_displayed_line + 1;
     screenshot.y_offset = screenshot.first_displayed_line;
 
-    buffer_length = screenshot.debug_width * screenshot.debug_height * depth / 8;
-    response_length = 4 + info_length + buffer_length;
+    buffer_length = (screenshot.debug_width * screenshot.debug_height) * (depth / 8);
+    response_length = (4 + 4) + info_length + buffer_length;
     response = lib_malloc(response_length);
     response_cursor = response;
+/*
+    4 FL: 4 bytes: Length of the fields before the display buffer (DW...BP)
 
+    2 DW: 2 bytes: Debug width of display buffer (uncropped) The largest width the screen gets.
+    2 DH: 2 bytes: Debug height of display buffer (uncropped) Rhe largest height the screen gets.
+    2 XO: 2 bytes: X offset  X offset to the inner part of the screen.
+    2 YO: 2 bytes: Y offset  Y offset to the inner part of the screen.
+    2 IW: 2 bytes: Width of the inner part of the screen.
+    2 IH: 2 bytes: Height of the inner part of the screen.
+    1 BP: 1 byte: Bits per pixel of display buffer (=8)
+
+    4 BL: 4 bytes: Length of display buffer
+    followed by display buffer, debug width * debug height bytes
+*/
     /* Length of fields before display buffer */
     response_cursor = write_uint32(info_length, response_cursor);
 
@@ -1302,7 +1373,6 @@ static void monitor_binary_process_display_get(binary_command_t *command)
         screenshot.convert_line(&screenshot, response_cursor, i, format);
         response_cursor += screenshot.debug_width * depth / 8;
     }
-
     monitor_binary_response(response_length, e_MON_RESPONSE_DISPLAY_GET, e_MON_ERR_OK, command->request_id, response);
 
     lib_free(response);
@@ -1395,6 +1465,30 @@ static void monitor_binary_process_joyport_set(binary_command_t *command)
     }
 
     monitor_binary_response(0, e_MON_RESPONSE_JOYPORT_SET, e_MON_ERR_OK, command->request_id, NULL);
+}
+
+static void monitor_binary_process_joystick_set(binary_command_t *command)
+{
+    unsigned char *body = command->body;
+    uint8_t port;
+    uint16_t value;
+    uint16_t frames;
+
+    if (command->length < 5) {
+        monitor_binary_error(e_MON_ERR_CMD_INVALID_LENGTH, command->request_id);
+        return;
+    }
+
+    port = body[0];
+    value = little_endian_to_uint16(&body[1]);
+    frames = little_endian_to_uint16(&body[3]);
+
+    if (mon_joystick_set((int)port, (int)value, (int)frames) < 0) {
+        monitor_binary_error(e_MON_ERR_INVALID_PARAMETER, command->request_id);
+        return;
+    }
+
+    monitor_binary_response(0, e_MON_RESPONSE_JOYSTICK_SET, e_MON_ERR_OK, command->request_id, NULL);
 }
 
 static void monitor_binary_process_userport_set(binary_command_t *command)
@@ -1759,7 +1853,9 @@ static void monitor_binary_process_command(unsigned char * pbuffer)
     }
 
     /* Ensure drive CPU emulation is up to date with main cpu CLOCK. */
-    drive_cpu_execute_all(maincpu_clk);
+    /* FIXME: should this be drive_catch_up_hook() instead? */
+    /*drive_cpu_execute_all(maincpu_clk);*/
+    drive_catch_up_hook(maincpu_clk);
 
     command.length = little_endian_to_uint32(&pbuffer[2]);
 
@@ -1811,12 +1907,16 @@ static void monitor_binary_process_command(unsigned char * pbuffer)
         monitor_binary_process_keyboard_feed(&command);
     } else if (command_type == e_MON_CMD_EXECUTE_UNTIL_RETURN) {
         monitor_binary_process_execute_until_return(&command);
+    } else if (command_type == e_MON_CMD_KEYMATRIX_SET) {
+        monitor_binary_process_keymatrix_set(&command);
 
     } else if (command_type == e_MON_CMD_PALETTE_GET) {
         monitor_binary_process_palette_get(&command);
 
     } else if (command_type == e_MON_CMD_JOYPORT_SET) {
         monitor_binary_process_joyport_set(&command);
+    } else if (command_type == e_MON_CMD_JOYSTICK_SET) {
+        monitor_binary_process_joystick_set(&command);
 
     } else if (command_type == e_MON_CMD_USERPORT_SET) {
         monitor_binary_process_userport_set(&command);

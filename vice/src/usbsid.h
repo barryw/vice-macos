@@ -30,11 +30,18 @@
 #ifndef VICE_USBSID_H
 #define VICE_USBSID_H
 
+#include "vice.h"
+
+#include <stddef.h>
+
 #ifdef HAVE_USBSID
 #include "sid-snapshot.h"
 #include "types.h"
 
-#define US_MAXSID 4
+#ifndef US_MAXSID
+#define US_MAXSID 8  /* Keep in sync with arch/shared/hwsiddrv/us-unixwin.h */
+#endif
+#define USBSID_MAX_BOARDS 4
 
 int usbsid_open(void);
 int usbsid_close(void);
@@ -42,25 +49,26 @@ void usbsid_reset(bool us_reset);
 int usbsid_read(uint16_t addr, int chipno);
 void usbsid_store(uint16_t addr, uint8_t val, int chipno);
 void usbsid_set_machine_parameter(long cycles_per_sec);
-int usbsid_available(void);
 void usbsid_set_audiomode(int val);
 void usbsid_set_readmode(int val);
 void usbsid_restart_ringbuffer(void);
 void usbsid_set_buffsize(int val);
 void usbsid_set_diffsize(int val);
-
+int usbsid_drv_available(void);
 int usbsid_drv_open(void);
 int usbsid_drv_close(void);
 void usbsid_drv_reset(bool us_reset);
 int usbsid_drv_read(uint16_t addr, int chipno);
 void usbsid_drv_store(uint16_t addr, uint8_t val, int chipno);
 void usbsid_drv_set_machine_parameter(long cycles_per_sec);
-int usbsid_drv_available(void);
 void usbsid_drv_set_audiomode(int val);
 void usbsid_drv_set_readmode(int val);
 void usbsid_drv_restart_ringbuffer(void);
 void usbsid_drv_set_buffsize(int val);
 void usbsid_drv_set_diffsize(int val);
+int usbsid_drv_board_count(void);
+int usbsid_drv_board_info(int idx, char *serial, size_t len, int *numsids);
+int usbsid_drv_reopen_needed(void);
 
 void usbsid_state_read(int chipno, struct sid_us_snapshot_state_s *sid_state);
 void usbsid_state_write(int chipno, struct sid_us_snapshot_state_s *sid_state);
@@ -69,4 +77,12 @@ void usbsid_drv_state_read(int chipno, struct sid_us_snapshot_state_s *sid_state
 void usbsid_drv_state_write(int chipno, struct sid_us_snapshot_state_s *sid_state);
 
 #endif /* HAVE_USBSID */
+
+int usbsid_available(void);
+
+/* Multiboard, outside HAVE_USBSID: stubs exist without USBSID */
+int usbsid_board_count(void);
+int usbsid_board_info(int idx, char *serial, size_t len, int *numsids);
+void usbsid_reopen(void);
+
 #endif /* VICE_USBSID_H */

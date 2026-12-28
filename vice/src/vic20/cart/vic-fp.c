@@ -591,6 +591,19 @@ int vic_fp_cmdline_options_init(void)
 
 /* ------------------------------------------------------------------------- */
 
+
+/* VICFLASHPLUGIN 2.0 snapshot module format:
+
+   type  | name             | description
+   --------------------------------------
+   BYTE  | cart_bank_reg    |
+   BYTE  | cart_cfg_reg     |
+   ARRAY | cart_ram         | CART_RAM_SIZE
+   ARRAY | cart_rom         | CART_ROM_SIZE
+
+   followed by flash040 snapshot module
+*/
+
 #define VIC20CART_DUMP_VER_MAJOR   2
 #define VIC20CART_DUMP_VER_MINOR   0
 #define SNAP_MODULE_NAME  "VICFLASHPLUGIN"
@@ -675,10 +688,16 @@ int vic_fp_snapshot_read_module(snapshot_t *s)
 
     CART_CFG_INIT(cart_cfg_reg);
 
+    if (export_add(&export_res) < 0) {
+        return -1;
+    }
+
     mem_cart_blocks = VIC_CART_RAM123 |
                       VIC_CART_BLK1 | VIC_CART_BLK2 | VIC_CART_BLK3 | VIC_CART_BLK5 |
                       VIC_CART_IO2;
     mem_initialize_memory();
+
+    vfp_list_item = io_source_register(&vfp_device);
 
     /* set filetype to none */
     vic_fp_filename = NULL;

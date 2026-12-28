@@ -28,6 +28,11 @@
 
 #include "vice.h"
 
+#if USE_MMU_TRANSLATE_CBM2
+#undef USE_MMU_TRANSLATE
+#define USE_MMU_TRANSLATE 1
+#endif
+
 #include <string.h>
 
 #include "cartridge.h"
@@ -450,12 +455,14 @@ void cartridge_resources_shutdown(void)
 
 /* ---------------------------------------------------------------------*/
 
+#if USE_MMU_TRANSLATE
 void cartridge_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limit)
 {
     *base = NULL;
     *start = 0;
     *limit = 0;
 }
+#endif
 
 /* ---------------------------------------------------------------------*/
 
@@ -820,6 +827,26 @@ int cartridge_flush_secondary_image(int type)
     return -1;
 }
 
+int cartridge_flush_tertiary_image(int type)
+{
+    return -1;
+}
+
+int cartridge_save_tertiary_image(int type, const char *filename)
+{
+    return -1;
+}
+
+int cartridge_can_flush_tertiary_image(int crtid)
+{
+    return 0;
+}
+
+int cartridge_can_save_tertiary_image(int crtid)
+{
+    return 0;
+}
+
 int cartridge_can_save_image(int crtid)
 {
     return 0;
@@ -838,6 +865,14 @@ int cartridge_can_save_secondary_image(int crtid)
 int cartridge_can_flush_secondary_image(int crtid)
 {
     return 0;
+}
+
+/* FIXME: return filetype of cart with given crtid
+   (CARTRIDGE_FILETYPE_BIN, CARTRIDGE_FILETYPE_CRT, CARTRIDGE_FILETYPE_CRT, CARTRIDGE_FILETYPE_NONE) */
+int cartridge_get_filetype(int crtid)
+{
+    log_error(LOG_DEFAULT, "cartridge_get_filetype not implemented.");
+    return CARTRIDGE_FILETYPE_NONE;
 }
 
 int cartridge_enable(int crtid)
@@ -884,12 +919,19 @@ char *cartridge_get_secondary_filename_by_slot(int slot)
 
 /* ------------------------------------------------------------------------- */
 
-/*
-    Snapshot reading and writing
-*/
-
 /* FIXME: due to the snapshots being generally broken as a whole, none of this
           could be tested */
+
+/* CBM2CART 0.1 snapshot module format:
+
+   type  | name                 | description
+   --------------------------------
+   BYTE  | number_of_carts      | number of attached carts
+   BYTE  | mem_cartridge_type   | main type
+   ARRAY | cart_ids             | number_of_carts * DWORD cartridge IDs
+
+   followed by individual cartridges modules
+ */
 
 #define CBM2CART_DUMP_MAX_CARTS  1
 
@@ -1051,9 +1093,8 @@ int cartridge_snapshot_read_modules(struct snapshot_s *s)
                 DBG(("CART snapshot read: cart %i handler missing", cart_ids[i]));
                 goto fail2;
         }
+        cart_attach_from_snapshot(cart_ids[i]);
     }
-
-    cart_attach_from_snapshot(cart_ids[i]);
 
     /* set up config */
     /* machine_update_memory_ptrs(); */
@@ -1071,4 +1112,3 @@ fail2:
     mem_cartridge_type = CARTRIDGE_NONE; /* Failed to load cartridge! */
     return -1;
 }
-

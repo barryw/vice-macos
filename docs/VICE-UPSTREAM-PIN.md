@@ -10,11 +10,11 @@ repo root (shell-sourceable), currently:
 
 | Field | Value |
 | --- | --- |
-| `VICE_UPSTREAM_RELEASE_TAG` | `3.10.0` |
-| `VICE_UPSTREAM_RELEASE_COMMIT` | `4d283a2e7dd59b7e378524878e81ecc7826b700c` |
+| `VICE_UPSTREAM_RELEASE_TAG` | `3.11.0` |
+| `VICE_UPSTREAM_RELEASE_COMMIT` | `1795d399fb1aab72633e32e611c9069b291bc902` |
 
 Upstream tags releases each Christmas (`3.8.0` 2023-12-24, `3.9.0` 2024-12-24,
-`3.10.0` 2025-12-24), so expect the pin to move roughly once a year.
+`3.10.0` 2025-12-24, `3.11.0` 2026-12-24), so expect the pin to move roughly once a year.
 
 ### Why
 
@@ -43,8 +43,8 @@ Everything under `vice/src/arch/macos/` is ours (the macOS arch port, including
 | Area | Files | Why |
 | --- | --- | --- |
 | Build wiring | `configure.ac`, `src/Makefile.am`, `src/arch/Makefile.am`, `src/arch/shared/Makefile.am`, `data/*/Makefile.am` | build the `macos` arch, install macOS keymaps |
-| Upstream fix backports | `src/arch/shared/macOS-launcher.c` | missing `<mach-o/dyld.h>`; fixed upstream after 3.10.0 |
-| SID visualizer | `src/resid/sid.{h,cc}`, `src/sid/resid.cc`, `src/sid/sid.c` | per-voice sample tap feeding the VSID visualizer |
+| Upstream fix backports | _none_ | |
+| SID visualizer | `src/resid/sid.{h,cc}`, `src/sid/resid.cc` | per-voice sample tap feeding the VSID visualizer |
 | Host filesystem device | `src/fsdevice/*` | macOS filename/flush/read behaviour |
 | IEC / serial | `src/serial/serial-iec-device.c` | ATN handshake fix |
 | Misc | `src/sound.c`, `src/log.c`, `src/autostart-prg.c`, `src/joyport/mouse.c`, `src/arch/headless/mousedrv.c`, `src/core/rtc/ds1307.*`, `src/userport/userport_rtc_ds1307.*`, `src/rs232drv/rs232net.c`, `src/c128/c128-cmdline-options.c`, `src/c1541-stubs.c` | bridge hooks and macOS-specific behaviour |
@@ -52,13 +52,13 @@ Everything under `vice/src/arch/macos/` is ours (the macOS arch port, including
 `git diff <VICE_UPSTREAM_RELEASE_COMMIT> -- vice/` is always the authoritative
 list.
 
-### Not backported: ReSID-FP
+### SID engines: reSIDfp and ReSID
 
-Upstream added the ReSID-FP engine (`SID_ENGINE_RESIDFP`, engine `8`, vendored
-`src/lib/libresidfp`) to trunk **after** 3.10.0 — it has never shipped in a VICE
-release. We deliberately do not vendor it. VSID uses `-sidengine 1` (ReSID) and
-the voice visualizer taps ReSID instead. ReSID-FP becomes available for free when
-the pin moves to the release that ships it.
+VICE 3.11 ships reSIDfp (`SID_ENGINE_RESIDFP`, engine `8`, vendored
+`src/lib/libresidfp`) and makes it the default SID engine, so the machine
+emulators use it. The per-voice sample tap only exists in ReSID, so VSID pins
+`-sidengine 1`; a MacVICEKit host that wants `sidVoiceSamples` callbacks must
+pass the same argument.
 
 ## Moving the pin to a new upstream release
 

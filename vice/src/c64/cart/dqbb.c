@@ -307,8 +307,6 @@ static int dqbb_deactivate(void)
     lib_free(dqbb_ram);
     dqbb_ram = NULL;
 
-    export_remove(&export_res);
-
     return 0;
 }
 
@@ -322,6 +320,7 @@ static int set_dqbb_enabled(int value, void *param)
         if (dqbb_deactivate() < 0) {
             return -1;
         }
+        export_remove(&export_res);
         io_source_unregister(dqbb_io1_list_item);
         dqbb_io1_list_item = NULL;
         dqbb_enabled = 0;
@@ -333,6 +332,9 @@ static int set_dqbb_enabled(int value, void *param)
             return -1;
         }
         if (dqbb_activate() < 0) {
+            export_remove(&export_res);
+            lib_free(dqbb_ram);
+            dqbb_ram = NULL;
             return -1;
         }
         dqbb_io1_list_item = io_source_register(&dqbb_io1_device);
@@ -369,6 +371,7 @@ static int set_dqbb_filename(const char *name, void *param)
 
 static int set_dqbb_image_write(int val, void *param)
 {
+    DBG(("set_dqbb_image_write: val:%d", val));
     dqbb_write_image = val ? 1 : 0;
 
     return 0;
@@ -498,6 +501,7 @@ void dqbb_reset(void)
     }
 }
 
+#if USE_MMU_TRANSLATE
 void dqbb_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limit)
 {
     /* FIXME: this doesn't incorporate the banking, nor C128 */
@@ -519,6 +523,7 @@ void dqbb_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limi
     *start = 0;
     *limit = 0;
 }
+#endif
 
 void dqbb_init_config(void)
 {
@@ -563,6 +568,7 @@ int dqbb_disable(void)
 
 int dqbb_bin_attach(const char *filename, uint8_t *rawcart)
 {
+    DBG(("dqbb_bin_attach: %s", filename));
     if (util_file_load(filename, rawcart, dqbb_size * 0x400, UTIL_FILE_LOAD_RAW) < 0) {
         return -1;
     }
@@ -580,6 +586,7 @@ int dqbb_bin_save(const char *filename)
         return -1;
     }
 
+    DBG(("dqbb_bin_save: %s", filename));
     if (util_file_save(filename, dqbb_ram, dqbb_size * 0x400) < 0) {
         return -1;
     }
@@ -588,6 +595,7 @@ int dqbb_bin_save(const char *filename)
 
 int dqbb_flush_image(void)
 {
+    DBG(("dqbb_flush_image"));
     return dqbb_bin_save(dqbb_filename);
 }
 
@@ -708,6 +716,7 @@ int dqbb_snapshot_read_module(snapshot_t *s)
 {
     uint8_t vmajor, vminor;
     snapshot_module_t *m;
+    int size;
 
     m = snapshot_module_open(s, snap_module_name, &vmajor, &vminor);
 
@@ -731,10 +740,30 @@ int dqbb_snapshot_read_module(snapshot_t *s)
         || (SMR_B_INT(m, &dqbb_off) < 0)
         || (SMR_B_INT(m, &reg_value) < 0)
         || (SMR_B_INT(m, &dqbb_exrom) < 0)
-        || (SMR_B_INT(m, &dqbb_size) < 0)
+        || (SMR_B_INT(m, &size) < 0)
         || (SMR_B_INT(m, &dqbb_bank) < 0)
-        || (SMR_B_INT(m, &dqbb_mode_switch) < 0)
-        || (SMR_BA(m, dqbb_ram, dqbb_size * 0x400) < 0)) {
+        || (SMR_B_INT(m, &dqbb_mode_switch) < 0)) {
+        snapshot_module_close(m);
+        lib_free(dqbb_ram);
+        dqbb_ram = NULL;
+        return -1;
+    }
+
+    /* fix wrapping caused by storing the size as a byte amount of KBytes */
+    if (size == 0) {
+        size = 256;
+    }
+    if (((size != 16) && (size != 32) && (size != 64) && (size != 128) && (size != 256))
+        || (dqbb_bank > ((size / 16) - 1))) {
+        snapshot_module_close(m);
+        lib_free(dqbb_ram);
+        dqbb_ram = NULL;
+        return -1;
+    }
+    dqbb_size = size;
+    dqbb_bank_mask = (size / 16) - 1;
+
+    if (SMR_BA(m, dqbb_ram, dqbb_size * 0x400) < 0) {
         snapshot_module_close(m);
         lib_free(dqbb_ram);
         dqbb_ram = NULL;

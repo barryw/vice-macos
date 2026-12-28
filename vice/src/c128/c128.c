@@ -59,6 +59,7 @@
 #include "c64rsuser.h"
 #include "cardkey.h"
 #include "cartridge.h"
+#include "cascom.h"
 #include "cia.h"
 #include "clockport-mp3at64.h"
 #include "datasette.h"
@@ -161,6 +162,15 @@
 #include "lightpen.h"
 #include "mouse.h"
 #endif
+
+/* #define DEBUG_C128 */
+
+#ifdef DEBUG_C128
+#define DBG(x) log_printf  x
+#else
+#define DBG(x)
+#endif
+
 
 /** \brief  Delay in seconds before pasting -keybuf argument into the buffer
  */
@@ -289,12 +299,14 @@ kbdtype_info_t *machine_get_keyboard_info_list(void)
 /* ------------------------------------------------------------------------- */
 
 static const trap_t c128_serial_traps[] = {
+/* C128 */
     { "SerialListen", 0xE355, 0xE5BA, { 0x20, 0x73, 0xE5 }, serial_trap_attention, c128memrom_trap_read, c128memrom_trap_store },
     { "SerialSaListen", 0xE37C, 0xE5BA, { 0x20, 0x73, 0xE5 }, serial_trap_attention, c128memrom_trap_read, c128memrom_trap_store },
     { "SerialSendByte", 0xE38C, 0xE5BA, { 0x20, 0x73, 0xE5 }, serial_trap_send, c128memrom_trap_read, c128memrom_trap_store },
     { "SerialReceiveByte", 0xE43E, 0xE5BA, { 0x20, 0x73, 0xE5 }, serial_trap_receive, c128memrom_trap_read, c128memrom_trap_store },
     { "Serial ready", 0xE569, 0xE572, { 0xAD, 0x00, 0xDD }, serial_trap_ready, c128memrom_trap_read, c128memrom_trap_store },
     { "Serial ready", 0xE4F5, 0xE572, { 0xAD, 0x00, 0xDD }, serial_trap_ready, c128memrom_trap_read, c128memrom_trap_store },
+/* C64 */
     { "SerialListen", 0xED24, 0xEDAB, { 0x20, 0x97, 0xEE }, serial_trap_attention, c64memrom_trap_read, c64memrom_trap_store },
     { "SerialSaListen", 0xED37, 0xEDAB, { 0x20, 0x8E, 0xEE }, serial_trap_attention, c64memrom_trap_read, c64memrom_trap_store },
     { "SerialSendByte", 0xED41, 0xEDAB, { 0x20, 0x97, 0xEE }, serial_trap_send, c64memrom_trap_read, c64memrom_trap_store },
@@ -879,6 +891,7 @@ void machine_resources_shutdown(void)
     printer_resources_shutdown();
     drive_resources_shutdown();
     cartridge_resources_shutdown();
+    c128cartridge_resources_shutdown();
     functionrom_resources_shutdown();
     rombanks_resources_shutdown();
     userport_resources_shutdown();
@@ -888,6 +901,7 @@ void machine_resources_shutdown(void)
     sampler_resources_shutdown();
     tapeport_resources_shutdown();
     tapecart_exit();
+    cascom_resources_shutdown();
     joyport_resources_shutdown();
 }
 
@@ -1069,6 +1083,8 @@ int machine_specific_init(void)
         return -1;
     }
 
+    DBG(("machine_specific_init init traps"));
+
     /* Setup trap handling.  */
     traps_init();
 
@@ -1105,7 +1121,7 @@ int machine_specific_init(void)
     disk_image_init();
 
     /* Initialize autostart. */
-    autostart_init(3, 1);
+    autostart_init(3);
 
     /* Pre-init C128-specific parts of the menus before vdc_init() and
        vicii_init() create canvas windows with menubars at the top. */

@@ -102,6 +102,7 @@ typedef struct bufferinfo_s {
     unsigned int partend;
     int small;               /* flag to enable small buffer reads on seq type files */
     int timemode;            /* flag to enable time output on dir listings */
+    unsigned int blocks_read;/* blocks followed in chain */
 
     vdrive_dir_context_t dir; /* directory listing context or directory entry */
 
@@ -238,12 +239,14 @@ void vdrive_close_all_channels(vdrive_t *vdrive);
 void vdrive_close_all_channels_partition(vdrive_t *vdrive, int part);
 int vdrive_get_max_sectors(vdrive_t *vdrive, unsigned int track);
 int vdrive_get_max_sectors_per_head(vdrive_t *vdrive, unsigned int track);
-void vdrive_get_last_read(unsigned int *track, unsigned int *sector, uint8_t **buffer);
-void vdrive_set_last_read(unsigned int track, unsigned int sector, uint8_t *buffer);
+void vdrive_get_last_read(vdrive_t *vdrive, unsigned int *track, unsigned int *sector, uint8_t **buffer, int num);
+void vdrive_set_last_read(vdrive_t *vdrive, unsigned int track, unsigned int sector, uint8_t *buffer);
+int vdrive_get_last_read_ptr(void);
 
 void vdrive_alloc_buffer(struct bufferinfo_s *p, int mode);
 void vdrive_free_buffer(struct bufferinfo_s *p);
 void vdrive_set_disk_geometry(vdrive_t *vdrive);
+int vdrive_check_track_sector(vdrive_t *vdrive, unsigned int track, unsigned int sector);
 int vdrive_read_sector(vdrive_t *vdrive, uint8_t *buf, unsigned int track, unsigned int sector);
 int vdrive_write_sector(vdrive_t *vdrive, const uint8_t *buf, unsigned int track, unsigned int sector);
 int vdrive_read_sector_physical(vdrive_t *vdrive, uint8_t *buf, unsigned int track, unsigned int sector);

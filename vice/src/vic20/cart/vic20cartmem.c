@@ -355,6 +355,8 @@ uint8_t cartridge_peek_blk3(uint16_t addr)
             return megacart_blk123_read(addr);
         case CARTRIDGE_VIC20_FINAL_EXPANSION:
             return finalexpansion_blk3_read(addr);
+        case CARTRIDGE_VIC20_MIKRO_ASSEMBLER:
+            return mikroassembler_blk3_read(addr);
     }
     return 0;
 }
@@ -462,6 +464,8 @@ uint8_t cartridge_peek_blk5(uint16_t addr)
             return vic_fp_blk5_read(addr);
         case CARTRIDGE_VIC20_MEGACART:
             return megacart_blk5_read(addr);
+        case CARTRIDGE_VIC20_MIKRO_ASSEMBLER:
+            return mikroassembler_blk5_read(addr);
         case CARTRIDGE_VIC20_SUPEREXPANDER:
             return superexpander_blk5_read(addr);
         case CARTRIDGE_VIC20_WRITE_NOW:
@@ -665,6 +669,8 @@ static void cart_detach_all(void)
     finalexpansion_detach();
     rabbit_detach();
     megacart_detach();
+    mikroassembler_detach();
+    superexpander_detach();
     vic_um_detach();
     vic_fp_detach();
     writenow_detach();
@@ -695,6 +701,12 @@ void cartridge_detach(int type)
             break;
         case CARTRIDGE_VIC20_MEGACART:
             megacart_detach();
+            break;
+        case CARTRIDGE_VIC20_MIKRO_ASSEMBLER:
+            mikroassembler_detach();
+            break;
+        case CARTRIDGE_VIC20_SUPEREXPANDER:
+            superexpander_detach();
             break;
         case CARTRIDGE_VIC20_MINIMON:
             minimon_detach();

@@ -934,6 +934,17 @@ int vic_um_cmdline_options_init(void)
 
 /* ------------------------------------------------------------------------- */
 
+/* ULTIMEM 2.0 snapshot module format:
+
+   type  | name             | description
+   --------------------------------------
+   ARRAY | ultimem          |
+   ARRAY | cart_ram         |
+   ARRAY | cart_rom         |
+
+   followed by flash040 snapshot module
+*/
+
 #define VIC20CART_DUMP_VER_MAJOR   2
 #define VIC20CART_DUMP_VER_MINOR   0
 #define SNAP_MODULE_NAME  "ULTIMEM"
@@ -1030,6 +1041,10 @@ int vic_um_snapshot_read_module(snapshot_t *s)
         lib_free(cart_rom);
         cart_ram = NULL;
         cart_rom = NULL;
+        return -1;
+    }
+
+    if (export_add(&export_res) < 0) {
         return -1;
     }
 

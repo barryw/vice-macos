@@ -28,6 +28,8 @@
 
 #include "vice.h"
 
+#if defined(HAVE_RESID) || defined(HAVE_RESID_DTV)
+
 #ifdef _M_ARM
 #undef _ARM_WINAPI_PARTITION_DESKTOP_SDK_AVAILABLE
 #define _ARM_WINAPI_PARTITION_DESKTOP_SDK_AVAILABLE 1
@@ -44,6 +46,14 @@ extern "C" {
 #include "resources.h"
 #include "sid-snapshot.h"
 #include "types.h"
+
+/*#define DEBUG_RESID*/
+
+#ifdef DEBUG_RESID
+#define DBG(x)  log_printf x
+#else
+#define DBG(x)
+#endif
 
 #ifdef USE_MACOSUI
 #include "vicemacbridge.h"
@@ -65,12 +75,14 @@ struct sound_s
     /* speed factor */
     int factor;
 
+    /* number of the SID, 0 for the first */
+    int chipno;
+
     /* resid sid implementation */
     reSID::SID *sid;
 
 #ifdef USE_MACOSUI
-    /* identifies this chip to the macOS SID visualizer */
-    int chip_index;
+    /* reported to the macOS SID visualizer */
     int sample_rate;
     int clock_rate;
 #endif
@@ -99,12 +111,6 @@ static short *getbuf(int len)
 #ifdef USE_MACOSUI
 static short *voice_buf = NULL;
 static int voice_blen = 0;
-static int visualizer_chip_index = 0;
-
-void resid_set_visualizer_sid_chip(int chipno)
-{
-    visualizer_chip_index = chipno;
-}
 
 static short *getvoicebuf(int len)
 {
@@ -141,7 +147,7 @@ static void resid_publish_voice_samples(sound_t *psid, const short *samples, int
     vicemac_publish_sid_voice_samples(samples,
                                       (uint32_t)frame_count,
                                       VICEMAC_SID_VOICE_COUNT,
-                                      (uint32_t)psid->chip_index,
+                                      (uint32_t)psid->chipno,
                                       (uint32_t)psid->sample_rate,
                                       (uint32_t)psid->clock_rate,
                                       frequency,
@@ -149,14 +155,14 @@ static void resid_publish_voice_samples(sound_t *psid, const short *samples, int
 }
 #endif
 
-static sound_t *resid_open(uint8_t *sidstate)
+static sound_t *resid_open(uint8_t *sidstate, int chipno)
 {
     sound_t *psid;
     int i;
-
+    DBG(("resid_open"));
     psid = new sound_t;
+    psid->chipno = chipno;
 #ifdef USE_MACOSUI
-    psid->chip_index = visualizer_chip_index;
     psid->sample_rate = 0;
     psid->clock_rate = 0;
 #endif
@@ -181,14 +187,13 @@ static int resid_init(sound_t *psid, int speed, int cycles_per_sec, int factor)
     double passband, gain;
     int filters_enabled, model, sampling, passband_percentage, gain_percentage, filter_bias_mV;
     int rawoutput;
+    DBG(("resid_init"));
 
     if (resources_get_int("SidFilters", &filters_enabled) < 0) {
         return 0;
     }
 
-    if (resources_get_int("SidModel", &model) < 0) {
-        return 0;
-    }
+    model = sid_get_chip_model(psid->chipno);
 
     if (resources_get_int("SidResidEnableRawOutput", &rawoutput) < 0) {
         return 0;
@@ -346,7 +351,7 @@ static void resid_reset(sound_t *psid, CLOCK cpu_clk)
 
 #ifdef SOUND_SYSTEM_FLOAT
 /* FIXME */
-/* NOTE: not built by VICE 3.10.0. If the float sound system is ever enabled,
+/* NOTE: not built by VICE. If the float sound system is ever enabled,
  * the macOS SID voice capture below (see the short variant) must be mirrored
  * here or the visualizer goes silent. */
 static int resid_calculate_samples(sound_t *psid, float *pbuf, int nr, CLOCK *delta_t)
@@ -383,7 +388,6 @@ static int resid_calculate_samples(sound_t *psid, short *pbuf, int nr, int inter
 {
     short *tmp_buf;
     int retval;
-    int raw_frames;
     int int_delta_t_original = (int)*delta_t;
     int int_delta_t = (int)*delta_t;
 #ifdef USE_MACOSUI
@@ -396,7 +400,7 @@ static int resid_calculate_samples(sound_t *psid, short *pbuf, int nr, int inter
     if (psid->factor == 1000) {
 #ifdef USE_MACOSUI
         requested_voice_frames = nr;
-        capture_voice_samples = vicemac_should_capture_sid_voice_samples((uint32_t)psid->chip_index,
+        capture_voice_samples = vicemac_should_capture_sid_voice_samples((uint32_t)psid->chipno,
                                                                         (uint32_t)requested_voice_frames,
                                                                         (uint32_t)psid->sample_rate);
         if (capture_voice_samples) {
@@ -404,6 +408,7 @@ static int resid_calculate_samples(sound_t *psid, short *pbuf, int nr, int inter
                                                 VICEMAC_SID_VOICE_COUNT);
         }
 #endif
+        /* CAUTION: modifies int_delta_t so it contains "cycles left to do" after exit (usually 0) */
         retval = psid->sid->clock(int_delta_t, pbuf, nr, interleave);
         (*delta_t) += int_delta_t - int_delta_t_original;
 #ifdef USE_MACOSUI
@@ -415,10 +420,11 @@ static int resid_calculate_samples(sound_t *psid, short *pbuf, int nr, int inter
         return retval;
     }
 
+    /* Used when SID does not run at system clock ("SID card") */
     tmp_buf = getbuf(2 * nr * psid->factor / 1000);
 #ifdef USE_MACOSUI
     requested_voice_frames = nr * psid->factor / 1000;
-    capture_voice_samples = vicemac_should_capture_sid_voice_samples((uint32_t)psid->chip_index,
+    capture_voice_samples = vicemac_should_capture_sid_voice_samples((uint32_t)psid->chipno,
                                                                     (uint32_t)requested_voice_frames,
                                                                     (uint32_t)psid->sample_rate);
     if (capture_voice_samples) {
@@ -426,16 +432,13 @@ static int resid_calculate_samples(sound_t *psid, short *pbuf, int nr, int inter
                                             VICEMAC_SID_VOICE_COUNT);
     }
 #endif
-    raw_frames = psid->sid->clock(int_delta_t, tmp_buf, nr * psid->factor / 1000, interleave);
-    retval = raw_frames * 1000 / psid->factor;
+    retval = psid->sid->clock(int_delta_t, tmp_buf, nr * psid->factor / 1000, interleave);
     (*delta_t) += int_delta_t - int_delta_t_original;
-    memcpy(pbuf, tmp_buf, 2 * nr);
+    memcpy(pbuf, tmp_buf, retval * 2);
 #ifdef USE_MACOSUI
     if (capture_voice_samples) {
         psid->sid->set_voice_capture_buffer(NULL, 0);
-        /* the capture buffer holds one entry per SID sample, i.e. the count
-         * clock() returned before it was rescaled by the speed factor */
-        resid_publish_voice_samples(psid, voice_buf, raw_frames);
+        resid_publish_voice_samples(psid, voice_buf, retval);
     }
 #endif
 
@@ -574,3 +577,5 @@ sid_engine_t resid_hooks =
 };
 
 } // extern "C"
+
+#endif

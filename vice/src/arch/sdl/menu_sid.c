@@ -27,7 +27,10 @@
 
 #include "vice.h"
 
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <math.h>
 
 #include "lib.h"
 #include "menu_common.h"
@@ -37,6 +40,9 @@
 #include "types.h"
 #include "uiactions.h"
 #include "uimenu.h"
+#ifdef HAVE_USBSID
+#include "usbsid.h"
+#endif
 
 #include "menu_sid.h"
 
@@ -65,7 +71,106 @@ static UI_MENU_CALLBACK(custom_SidModel_callback)
 
 static ui_menu_entry_t *sid_model_menu = NULL;
 
-#ifdef HAVE_RESID
+#if defined(HAVE_RESIDFP)
+
+static ui_menu_entry_t *sid_profile_menu = NULL;
+
+static int sid_profile_selected = -1;
+
+typedef struct {
+    char *name;
+    double value;
+} filter_map_t;
+
+/* taken from https://github.com/libsidplayfp/sidplayfp/blob/c44e4c0e74c12401a6dbef0ea371e34a30de099d/src/player.cpp#L138 */
+static const filter_map_t filterRangeMap[] =
+{
+    { "Anthony Lees",                        1.3 },
+    { "Antony Crowther (Ratt)",              1.1 },
+    { "Barry Leitch (The Jackal)",           0.3 },
+    { "Ben Daglish",                         0.6 },
+    { "Carsten Berggreen (Scarzix)",         0.7 },
+    { "Charles Deenen",                      0.2 },
+    { "Chris Huelsbeck",                     0.9 },
+    { "David Dunn",                          0.1 },
+    { "David Dunn & Aidan Bell",             0.1 },
+    { "David Whittaker",                     0.15 },
+    { "Edwin van Santen",                    0.5 },
+    { "Edwin van Santen & Falco Paul",       0.4 },
+    { "Edwin van Santen & Venom",            0.4 },
+    { "Falco Paul",                          0.15 },
+    { "Falco Paul & Edwin van Santen",       0.4 },
+    { "Figge Wasberger (Fegolhuzz)",         0.25 },
+    { "Fred Gray",                           0.4 },
+    { "Geir Tjelta",                         0.5 },
+    { "Geoff Follin",                        0.85 },
+    { "Georg Feil",                          0.2 },
+    { "Glenn Rune Gallefoss",                1.3 },
+    { "Graham Jarvis & Rob Hartshorne",      0.25 },
+    { "Jason Page",                          0.35 },
+    { "Jeroen Tel",                          0.35 },
+    { "Johannes Bjerregaard",                0.35 },
+    { "Jonathan Dunn",                       0.25 },
+    { "Jouni Ikonen (Mixer)",                0.25 },
+    { "Jori Olkkonen",                       0.15 },
+    { "Jori Olkkonen (Yip)",                 0.35 },
+    { "Kim Christensen (Future Freak)",      0.35 },
+    { "Linus Akesson (lft)",                 0.3 },
+    { "Mark Cooksey",                        0.4 },
+    { "Mark Wilson",                         0.2 },
+    { "Markus Mueller (Superbrain)",         0.5 },
+    { "Martin Galway",                       0.65 },
+    { "Martin Walker",                       0.15 },
+    { "Matt Gray",                           0.3 },
+    { "Michael Hendriks",                    0.35 },
+    { "Mitch & Dane",                        0.85 },
+    { "M. Nilsson-Vonderburgh (Mic)",        0.3 },
+    { "M. Nilsson-Vonderburgh (Mitch)",      0.3 },
+    { "M. Nilsson-Vonderburgh (Yankee)",     0.3 },
+    { "NM156",                               0.7 },
+    { "Neil Brennan",                        0.25 },
+    { "Peter Clarke",                        0.2 },
+    { "Pex Tufvesson (Mahoney)",             0.35 },
+    { "Pex Tufvesson (Zax)",                 0.35 },
+    { "Renato Brosowski (Zoci-Joe)",         0.3 },
+    { "Reyn Ouwehand",                       0.8 },
+    { "Richard Joseph",                      0.3 },
+    { "Rob Hubbard",                         0.35 },
+    { "Russell Lieblich",                    0.25 },
+    { "Stellan Andersson (Dane)",            0.85 },
+    { "Steve Turner",                        0.6 },
+    { "Tim Follin",                          0.5 },
+    { "Thomas E. Petersen (Laxity)",         0.3 },
+    { "Thomas E. Petersen (TSS)",            0.3 },
+    { "Thomas Mogensen (DRAX)",              0.3 },
+    { NULL, 0.0 },
+};
+
+static UI_MENU_CALLBACK(custom_SidProfile_callback)
+{
+    int selected;
+    double value;
+    int value_int;
+
+    selected = vice_ptr_to_int(param);
+    if (activated) {
+        sid_profile_selected = selected;
+        value = ((filterRangeMap[selected].value * 20.0f) - 1.0f) / 39.0f;
+        value_int = (int)round(value * 1000.0f);
+        resources_set_int("SidResid6581FilterCurve", RESIDFP_6581_FILTER_CURVE_DEFAULT);
+        resources_set_int("SidResidCombinedWaveformStrength", RESIDFP_COMBINED_WAVEFORM_STRENGTH_DEFAULT);
+        resources_set_int("SidResid6581FilterRange", value_int);
+    } else {
+        if (selected == sid_profile_selected) {
+            return sdl_menu_text_tick;
+        }
+    }
+
+    return NULL;
+}
+#endif
+
+#if defined(HAVE_RESID) || defined(HAVE_RESIDFP)
 UI_MENU_DEFINE_RADIO(SidResidSampling)
 
 static const ui_menu_entry_t sid_sampling_menu[] = {
@@ -91,7 +196,9 @@ static const ui_menu_entry_t sid_sampling_menu[] = {
     },
     SDL_MENU_LIST_END
 };
+#endif
 
+#ifdef HAVE_RESID
 UI_MENU_DEFINE_SLIDER(SidResidPassband, 0, 90)
 UI_MENU_DEFINE_SLIDER(SidResidGain, 90, 100)
 UI_MENU_DEFINE_SLIDER(SidResidFilterBias, -5000, 5000)
@@ -169,6 +276,51 @@ UI_MENU_DEFINE_SLIDER(SidResid8580FilterBias, -5000, 5000)
 
 #endif /* HAVE_RESID */
 
+#ifdef HAVE_RESIDFP
+UI_MENU_DEFINE_SLIDER(SidResid6581FilterCurve, 0, RESIDFP_6581_FILTER_CURVE_MAX)
+UI_MENU_DEFINE_SLIDER(SidResid6581FilterRange, 0, RESIDFP_6581_FILTER_RANGE_MAX)
+UI_MENU_DEFINE_SLIDER(SidResid8580FilterCurve, 0, RESIDFP_8580_FILTER_CURVE_MAX)
+UI_MENU_DEFINE_SLIDER(SidResidCombinedWaveformStrength, 0, RESIDFP_COMBINED_WAVEFORM_STRENGTH_MAX)
+UI_MENU_DEFINE_TOGGLE(SidResid6581OldCaps)
+
+# define VICE_SDL_RESIDFP_OPTIONS                                                                                             \
+    {   .string   = "reSIDfp Profile",                                                                                        \
+        .type     = MENU_ENTRY_SUBMENU,                                                                                       \
+        .callback = submenu_radio_callback,                                                                                   \
+        .data     = (ui_callback_data_t)0xdeadc0de,                                                                           \
+    },                                                                                                                        \
+    {   .string   = "reSIDfp sampling method",                                                                                \
+        .type     = MENU_ENTRY_SUBMENU,                                                                                       \
+        .callback = submenu_radio_callback,                                                                                   \
+        .data     = (ui_callback_data_t)sid_sampling_menu                                                                     \
+    },                                                                                                                        \
+    {   .string   = "reSIDfp 6581 filter curve",                                                                              \
+        .type     = MENU_ENTRY_RESOURCE_INT,                                                                                  \
+        .callback = slider_SidResid6581FilterCurve_callback,                                                                  \
+        .data     = (ui_callback_data_t)"Set filter curve"                                                                    \
+    },                                                                                                                        \
+    {   .string   = "reSIDfp 6581 filter range",                                                                              \
+        .type     = MENU_ENTRY_RESOURCE_INT,                                                                                  \
+        .callback = slider_SidResid6581FilterRange_callback,                                                                  \
+        .data     = (ui_callback_data_t)"Set filter range"                                                                    \
+    },                                                                                                                        \
+    {   .string   = "reSIDfp 8580 filter curve",                                                                              \
+        .type     = MENU_ENTRY_RESOURCE_INT,                                                                                  \
+        .callback = slider_SidResid8580FilterCurve_callback,                                                                  \
+        .data     = (ui_callback_data_t)"Set filter curve"                                                                    \
+    },                                                                                                                        \
+    {   .string   = "reSIDfp 6581 mixed wave strength",                                                                       \
+        .type     = MENU_ENTRY_RESOURCE_INT,                                                                                  \
+        .callback = slider_SidResidCombinedWaveformStrength_callback,                                                         \
+        .data     = (ui_callback_data_t)"Set mixed waveform strength"                                                         \
+    },                                                                                                                        \
+    {   .string   = "reSIDfp 6581 old 2200pf caps",                                                                           \
+        .type     = MENU_ENTRY_RESOURCE_TOGGLE,                                                                               \
+        .callback = toggle_SidResid6581OldCaps_callback,                                                                      \
+    },
+#endif /* HAVE_RESIDFP */
+
+
 #ifdef HAVE_USBSID
 UI_MENU_DEFINE_TOGGLE(SidUSBSIDReadMode)
 UI_MENU_DEFINE_TOGGLE(SidUSBSIDAudioMode)
@@ -233,6 +385,288 @@ static const ui_menu_entry_t us_buffsize_menu[] = {
     SDL_MENU_LIST_END
 };
 
+/* "USBSID boards" dynamic submenu
+ *
+ * Top level: one "Board N: <serial>" entry per position, 1..min(count, USBSID_MAX_BOARDS).
+ * Each position opens a radio list of detected boards (plus "none" for positions > 1).
+ * A selection rebuilds the comma separated SidUSBSIDBoards resource.
+ */
+
+/* detected boards listed per position */
+#define USBSID_SDL_LISTED_MAX   16
+/* max serial length incl. terminator */
+#define USBSID_SDL_SERIAL_LEN   64
+/* radio item value for "none" */
+#define USBSID_SDL_BOARD_NONE   0xff
+
+static ui_menu_entry_t usbsid_boards_dyn_menu[USBSID_MAX_BOARDS + 1];
+static ui_menu_entry_t usbsid_board_pos_menu[USBSID_MAX_BOARDS][USBSID_SDL_LISTED_MAX + 2];
+
+/* snapshot of detected boards, taken when the top level menu gets drawn */
+static char usbsid_board_serial[USBSID_SDL_LISTED_MAX][USBSID_SDL_SERIAL_LEN];
+static int usbsid_board_listed = 0;
+static int usbsid_board_positions = 0;
+
+/** \brief  Free strings of a dynamic menu and clear its entries
+ *
+ * \param[in,out]   menu    menu array, terminated by a NULL string
+ */
+static void usbsid_boards_entries_free(ui_menu_entry_t *menu)
+{
+    int i;
+
+    for (i = 0; menu[i].string != NULL; i++) {
+        lib_free(menu[i].string);
+        menu[i].string = NULL;
+    }
+}
+
+/** \brief  Free all strings held by the "USBSID boards" menus
+ */
+static void usbsid_boards_menu_free(void)
+{
+    int pos;
+
+    usbsid_boards_entries_free(usbsid_boards_dyn_menu);
+    for (pos = 0; pos < USBSID_MAX_BOARDS; pos++) {
+        usbsid_boards_entries_free(usbsid_board_pos_menu[pos]);
+    }
+    usbsid_board_listed = 0;
+    usbsid_board_positions = 0;
+}
+
+/** \brief  Split SidUSBSIDBoards into one serial per position
+ *
+ * An empty resource opens the first detected board, shown as position 1.
+ *
+ * \param[out]  slots   serial per position, "" when unused
+ *
+ * \return  number of positions used
+ */
+static int usbsid_boards_get_slots(char slots[USBSID_MAX_BOARDS][USBSID_SDL_SERIAL_LEN])
+{
+    const char *list = NULL;
+    size_t len = 0;
+    int n = 0;
+    int i;
+
+    for (i = 0; i < USBSID_MAX_BOARDS; i++) {
+        slots[i][0] = '\0';
+    }
+
+    if (resources_get_string("SidUSBSIDBoards", &list) == 0 && list != NULL) {
+        for (; *list != '\0' && n < USBSID_MAX_BOARDS; list++) {
+            if (*list == ',') {
+                if (len > 0) {
+                    n++;
+                    len = 0;
+                }
+            } else if (*list != ' ' && len < (USBSID_SDL_SERIAL_LEN - 1)) {
+                slots[n][len++] = *list;
+                slots[n][len] = '\0';
+            }
+        }
+        if (len > 0 && n < USBSID_MAX_BOARDS) {
+            n++;
+        }
+    }
+
+    if (n == 0 && usbsid_board_listed > 0) {
+        strcpy(slots[0], usbsid_board_serial[0]);
+        n = 1;
+    }
+    return n;
+}
+
+/** \brief  Write positions back to SidUSBSIDBoards
+ *
+ * Positions keep their order, empty positions and duplicates are left out.
+ *
+ * \param[in]   slots   serial per position
+ * \param[in]   nslots  number of positions to write
+ */
+static void usbsid_boards_set_slots(char slots[USBSID_MAX_BOARDS][USBSID_SDL_SERIAL_LEN], int nslots)
+{
+    char list[USBSID_MAX_BOARDS * USBSID_SDL_SERIAL_LEN];
+    size_t out = 0;
+    int i;
+    int j;
+
+    list[0] = '\0';
+    for (i = 0; i < nslots; i++) {
+        if (slots[i][0] == '\0') {
+            continue;
+        }
+        for (j = 0; j < i; j++) {
+            if (strcmp(slots[i], slots[j]) == 0) {
+                break;
+            }
+        }
+        if (j < i) {
+            continue;
+        }
+        out += (size_t)snprintf(list + out, sizeof(list) - out, "%s%s", (out > 0) ? "," : "", slots[i]);
+    }
+    resources_set_string("SidUSBSIDBoards", list);
+}
+
+/** \brief  Radio item callback: select a board for a position
+ *
+ * param holds (position << 8) | board, board USBSID_SDL_BOARD_NONE means "none".
+ */
+static UI_MENU_CALLBACK(usbsid_board_select_callback)
+{
+    char slots[USBSID_MAX_BOARDS][USBSID_SDL_SERIAL_LEN];
+    int value = vice_ptr_to_int(param);
+    int pos = (value >> 8) & 0xff;
+    int board = value & 0xff;
+    const char *serial = "";
+    int nslots;
+
+    if (pos >= USBSID_MAX_BOARDS) {
+        return NULL;
+    }
+    if (board != USBSID_SDL_BOARD_NONE) {
+        if (board >= usbsid_board_listed) {
+            return NULL;
+        }
+        serial = usbsid_board_serial[board];
+    }
+
+    nslots = usbsid_boards_get_slots(slots);
+
+    if (activated) {
+        /* the radio list stays on screen after this returns, leave menus intact */
+        if (strcmp(slots[pos], serial) != 0) {
+            strcpy(slots[pos], serial);
+            if (pos >= nslots) {
+                nslots = pos + 1;
+            }
+            usbsid_boards_set_slots(slots, nslots);
+        }
+    } else if (strcmp(slots[pos], serial) == 0) {
+        return sdl_menu_text_tick;
+    }
+    return NULL;
+}
+
+/** \brief  Position entry callback: keep "Board N: <serial>" label current
+ *
+ * Runs while the position list gets drawn, when no radio list (whose title
+ * is this label) is on screen.
+ */
+static UI_MENU_CALLBACK(usbsid_board_pos_callback)
+{
+    char slots[USBSID_MAX_BOARDS][USBSID_SDL_SERIAL_LEN];
+    char *label;
+    int pos;
+
+    for (pos = 0; pos < usbsid_board_positions; pos++) {
+        if (param == (ui_callback_data_t)usbsid_board_pos_menu[pos]) {
+            break;
+        }
+    }
+    if (pos < usbsid_board_positions && usbsid_boards_dyn_menu[pos].string != NULL) {
+        usbsid_boards_get_slots(slots);
+        label = lib_msprintf("Board %d: %s", pos + 1, (slots[pos][0] != '\0') ? slots[pos] : "none");
+        if (strcmp(usbsid_boards_dyn_menu[pos].string, label) != 0) {
+            lib_free(usbsid_boards_dyn_menu[pos].string);
+            usbsid_boards_dyn_menu[pos].string = label;
+        } else {
+            lib_free(label);
+        }
+    }
+    return MENU_SUBMENU_STRING;
+}
+
+/** \brief  Top level callback: rebuild the "USBSID boards" menus
+ *
+ * Dynamic submenus never get called with activated set, the menus get
+ * rebuilt each time the SID settings menu draws this entry.
+ *
+ * \return  "<count> found"
+ */
+static UI_MENU_CALLBACK(USBSIDBoards_dynmenu_callback)
+{
+    static char buf[32];
+    char slots[USBSID_MAX_BOARDS][USBSID_SDL_SERIAL_LEN];
+    int numsids[USBSID_SDL_LISTED_MAX];
+    ui_menu_entry_t *entry;
+    int count;
+    int listed;
+    int board;
+    int pos;
+    int i;
+
+    usbsid_boards_menu_free();
+
+    count = usbsid_board_count();
+    if (count < 0) {
+        count = 0;
+    }
+
+    if (count <= 1) {
+        usbsid_boards_dyn_menu[0].action   = ACTION_NONE;
+        usbsid_boards_dyn_menu[0].string   = lib_strdup("Only one board detected");
+        usbsid_boards_dyn_menu[0].type     = MENU_ENTRY_TEXT;
+        usbsid_boards_dyn_menu[0].callback = seperator_callback;
+        usbsid_boards_dyn_menu[0].data     = NULL;
+        usbsid_boards_dyn_menu[1].string   = NULL;
+    } else {
+        /* snapshot detected boards */
+        listed = 0;
+        for (board = 0; board < count && listed < USBSID_SDL_LISTED_MAX; board++) {
+            numsids[listed] = -1;
+            if (usbsid_board_info(board, usbsid_board_serial[listed],
+                                  sizeof(usbsid_board_serial[listed]), &numsids[listed]) == 0
+                && usbsid_board_serial[listed][0] != '\0') {
+                listed++;
+            }
+        }
+        usbsid_board_listed = listed;
+        usbsid_board_positions = (count < USBSID_MAX_BOARDS) ? count : USBSID_MAX_BOARDS;
+
+        usbsid_boards_get_slots(slots);
+
+        for (pos = 0; pos < usbsid_board_positions; pos++) {
+            entry = usbsid_board_pos_menu[pos];
+            i = 0;
+            for (board = 0; board < listed; board++) {
+                entry[i].action   = ACTION_NONE;
+                if (numsids[board] >= 0) {
+                    entry[i].string = lib_msprintf("%s (%d SIDs)", usbsid_board_serial[board], numsids[board]);
+                } else {
+                    entry[i].string = lib_strdup(usbsid_board_serial[board]);
+                }
+                entry[i].type     = MENU_ENTRY_RESOURCE_RADIO;
+                entry[i].callback = usbsid_board_select_callback;
+                entry[i].data     = (ui_callback_data_t)vice_int_to_ptr((pos << 8) | board);
+                i++;
+            }
+            if (pos > 0) {
+                entry[i].action   = ACTION_NONE;
+                entry[i].string   = lib_strdup("none");
+                entry[i].type     = MENU_ENTRY_RESOURCE_RADIO;
+                entry[i].callback = usbsid_board_select_callback;
+                entry[i].data     = (ui_callback_data_t)vice_int_to_ptr((pos << 8) | USBSID_SDL_BOARD_NONE);
+                i++;
+            }
+            entry[i].string = NULL;
+
+            usbsid_boards_dyn_menu[pos].action   = ACTION_NONE;
+            usbsid_boards_dyn_menu[pos].string   = lib_msprintf("Board %d: %s", pos + 1,
+                                                                (slots[pos][0] != '\0') ? slots[pos] : "none");
+            usbsid_boards_dyn_menu[pos].type     = MENU_ENTRY_DYNAMIC_SUBMENU;
+            usbsid_boards_dyn_menu[pos].callback = usbsid_board_pos_callback;
+            usbsid_boards_dyn_menu[pos].data     = (ui_callback_data_t)usbsid_board_pos_menu[pos];
+        }
+        usbsid_boards_dyn_menu[usbsid_board_positions].string = NULL;
+    }
+
+    snprintf(buf, sizeof(buf), "%s %d found", MENU_SUBMENU_STRING, count);
+    return buf;
+}
+
 # define VICE_SDL_USBSID_OPTIONS                                                                                              \
     {   .string   = "USBSID enable stereo audio mode",                                                                        \
         .type     = MENU_ENTRY_RESOURCE_TOGGLE,                                                                               \
@@ -252,11 +686,17 @@ static const ui_menu_entry_t us_buffsize_menu[] = {
         .callback = submenu_radio_callback,                                                                                   \
         .data     = (ui_callback_data_t)us_diffsize_menu                                                                      \
     },                                                                                                                        \
+    {   .string   = "USBSID boards",                                                                                          \
+        .type     = MENU_ENTRY_DYNAMIC_SUBMENU,                                                                               \
+        .callback = USBSIDBoards_dynmenu_callback,                                                                            \
+        .data     = (ui_callback_data_t)usbsid_boards_dyn_menu                                                                \
+    },                                                                                                                        \
 
 
 #endif /* HAVE_USBSID */
 
 
+#if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
 UI_MENU_DEFINE_TOGGLE(SidFilters)
 UI_MENU_DEFINE_RADIO(SidStereo)
 UI_MENU_DEFINE_RADIO(Sid2AddressStart)
@@ -266,6 +706,8 @@ UI_MENU_DEFINE_RADIO(Sid5AddressStart)
 UI_MENU_DEFINE_RADIO(Sid6AddressStart)
 UI_MENU_DEFINE_RADIO(Sid7AddressStart)
 UI_MENU_DEFINE_RADIO(Sid8AddressStart)
+UI_MENU_DEFINE_RADIO(Sid9AddressStart)
+UI_MENU_DEFINE_RADIO(Sid10AddressStart)
 
 #define SID_D4XX_MENU(menu, txt, showcb, cb)    \
 static const ui_menu_entry_t menu[] = {         \
@@ -648,6 +1090,45 @@ SID_EXTRA_MENU(5, "Fifth")
 SID_EXTRA_MENU(6, "Sixth")
 SID_EXTRA_MENU(7, "Seventh")
 SID_EXTRA_MENU(8, "Eight")
+SID_EXTRA_MENU(9, "Ninth")
+SID_EXTRA_MENU(10, "Tenth")
+
+#define SID_MODEL_MENU(sid_nr)                                  \
+    UI_MENU_DEFINE_RADIO(Sid##sid_nr##Model)                    \
+                                                                \
+    static const ui_menu_entry_t sid##sid_nr##_model_menu[] = { \
+        {   .string   = "Same as SID #1",                       \
+            .type     = MENU_ENTRY_RESOURCE_RADIO,              \
+            .callback = radio_Sid##sid_nr##Model_callback,      \
+            .data     = (ui_callback_data_t)-1                  \
+        },                                                      \
+        {   .string   = "6581",                                 \
+            .type     = MENU_ENTRY_RESOURCE_RADIO,              \
+            .callback = radio_Sid##sid_nr##Model_callback,      \
+            .data     = (ui_callback_data_t)SID_MODEL_6581      \
+        },                                                      \
+        {   .string   = "8580",                                 \
+            .type     = MENU_ENTRY_RESOURCE_RADIO,              \
+            .callback = radio_Sid##sid_nr##Model_callback,      \
+            .data     = (ui_callback_data_t)SID_MODEL_8580      \
+        },                                                      \
+        {   .string   = "8580 + digi boost",                    \
+            .type     = MENU_ENTRY_RESOURCE_RADIO,              \
+            .callback = radio_Sid##sid_nr##Model_callback,      \
+            .data     = (ui_callback_data_t)SID_MODEL_8580D     \
+        },                                                      \
+        SDL_MENU_LIST_END                                       \
+    };
+
+SID_MODEL_MENU(2)
+SID_MODEL_MENU(3)
+SID_MODEL_MENU(4)
+SID_MODEL_MENU(5)
+SID_MODEL_MENU(6)
+SID_MODEL_MENU(7)
+SID_MODEL_MENU(8)
+SID_MODEL_MENU(9)
+SID_MODEL_MENU(10)
 
 static UI_MENU_CALLBACK(show_SidStereo_callback)
 {
@@ -669,6 +1150,10 @@ static UI_MENU_CALLBACK(show_SidStereo_callback)
             return "Six";
         case 7:
             return "Seven";
+        case 8:
+            return "Eight";
+        case 9:
+            return "Nine";
     }
     return "None";
 }
@@ -714,14 +1199,27 @@ static const ui_menu_entry_t c64_stereo_sid_menu[] = {
         .callback = radio_SidStereo_callback,
         .data     = (ui_callback_data_t)7
     },
+    {   .string   = "Eight",
+        .type     = MENU_ENTRY_RESOURCE_RADIO,
+        .callback = radio_SidStereo_callback,
+        .data     = (ui_callback_data_t)8
+    },
+    {   .string   = "Nine",
+        .type     = MENU_ENTRY_RESOURCE_RADIO,
+        .callback = radio_SidStereo_callback,
+        .data     = (ui_callback_data_t)9
+    },
     SDL_MENU_LIST_END
 };
+#endif /* defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP) */
 
 ui_menu_entry_t sid_c64_menu[] = {
+    /* CAUTION: position is hardcoded below */
     {   .string   = "SID Model",
         .type     = MENU_ENTRY_SUBMENU,
         .callback = submenu_radio_callback,
     },
+#if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
     {   .string   = "Extra SIDs",
         .type     = MENU_ENTRY_SUBMENU,
         .callback = show_SidStereo_callback,
@@ -762,12 +1260,71 @@ ui_menu_entry_t sid_c64_menu[] = {
         .callback = show_Sid8AddressStart_callback,
         .data     = (ui_callback_data_t)c64_sid8_base_menu
     },
+    {   .string   = "Ninth SID base address",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = show_Sid9AddressStart_callback,
+        .data     = (ui_callback_data_t)c64_sid9_base_menu
+    },
+    {   .string   = "Tenth SID base address",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = show_Sid10AddressStart_callback,
+        .data     = (ui_callback_data_t)c64_sid10_base_menu
+    },
+    {   .string   = "Second SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid2_model_menu
+    },
+    {   .string   = "Third SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid3_model_menu
+    },
+    {   .string   = "Fourth SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid4_model_menu
+    },
+    {   .string   = "Fifth SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid5_model_menu
+    },
+    {   .string   = "Sixth SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid6_model_menu
+    },
+    {   .string   = "Seventh SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid7_model_menu
+    },
+    {   .string   = "Eighth SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid8_model_menu
+    },
+    {   .string   = "Ninth SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid9_model_menu
+    },
+    {   .string   = "Tenth SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid10_model_menu
+    },
     {   .string   = "Emulate filters",
         .type     = MENU_ENTRY_RESOURCE_TOGGLE,
         .callback = toggle_SidFilters_callback,
     },
+#endif
 #ifdef HAVE_RESID
     VICE_SDL_RESID_OPTIONS
+#endif
+#ifdef HAVE_RESIDFP
+    VICE_SDL_RESIDFP_OPTIONS
 #endif
 #ifdef HAVE_USBSID
     VICE_SDL_USBSID_OPTIONS
@@ -776,10 +1333,12 @@ ui_menu_entry_t sid_c64_menu[] = {
 };
 
 ui_menu_entry_t sid_c128_menu[] = {
+    /* CAUTION: position is hardcoded below */
     {   .string   = "SID Model",
         .type     = MENU_ENTRY_SUBMENU,
         .callback = submenu_radio_callback
     },
+#if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
     {   .string   = "Extra SIDs",
         .type     = MENU_ENTRY_SUBMENU,
         .callback = show_SidStereo_callback,
@@ -820,12 +1379,71 @@ ui_menu_entry_t sid_c128_menu[] = {
         .callback = show_Sid8AddressStart_callback,
         .data     = (ui_callback_data_t)c128_sid8_base_menu
     },
+    {   .string   = "Ninth SID base address",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = show_Sid9AddressStart_callback,
+        .data     = (ui_callback_data_t)c128_sid9_base_menu
+    },
+    {   .string   = "Tenth SID base address",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = show_Sid10AddressStart_callback,
+        .data     = (ui_callback_data_t)c128_sid10_base_menu
+    },
+    {   .string   = "Second SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid2_model_menu
+    },
+    {   .string   = "Third SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid3_model_menu
+    },
+    {   .string   = "Fourth SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid4_model_menu
+    },
+    {   .string   = "Fifth SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid5_model_menu
+    },
+    {   .string   = "Sixth SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid6_model_menu
+    },
+    {   .string   = "Seventh SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid7_model_menu
+    },
+    {   .string   = "Eighth SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid8_model_menu
+    },
+    {   .string   = "Ninth SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid9_model_menu
+    },
+    {   .string   = "Tenth SID model",
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_radio_callback,
+        .data     = (ui_callback_data_t)sid10_model_menu
+    },
     {   .string   = "Emulate filters",
         .type     = MENU_ENTRY_RESOURCE_TOGGLE,
         .callback = toggle_SidFilters_callback
     },
+#endif
 #ifdef HAVE_RESID
     VICE_SDL_RESID_OPTIONS
+#endif
+#ifdef HAVE_RESIDFP
+    VICE_SDL_RESIDFP_OPTIONS
 #endif
 #ifdef HAVE_USBSID
     VICE_SDL_USBSID_OPTIONS
@@ -834,16 +1452,22 @@ ui_menu_entry_t sid_c128_menu[] = {
 };
 
 ui_menu_entry_t sid_cbm2_menu[] = {
+    /* CAUTION: position is hardcoded below */
     {   .string   = "SID Model",
         .type     = MENU_ENTRY_SUBMENU,
         .callback = submenu_radio_callback
     },
+#if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
     {   .string   = "Emulate filters",
         .type     = MENU_ENTRY_RESOURCE_TOGGLE,
         .callback = toggle_SidFilters_callback
     },
+#endif
 #ifdef HAVE_RESID
     VICE_SDL_RESID_OPTIONS
+#endif
+#ifdef HAVE_RESIDFP
+    VICE_SDL_RESIDFP_OPTIONS
 #endif
 #ifdef HAVE_USBSID
     VICE_SDL_USBSID_OPTIONS
@@ -852,16 +1476,22 @@ ui_menu_entry_t sid_cbm2_menu[] = {
 };
 
 ui_menu_entry_t sid_dtv_menu[] = {
+    /* CAUTION: position is hardcoded below */
     {   .string   = "SID Model",
         .type     = MENU_ENTRY_SUBMENU,
         .callback = submenu_radio_callback
     },
+#if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
     {   .string   = "Emulate filters",
         .type     = MENU_ENTRY_RESOURCE_TOGGLE,
         .callback = toggle_SidFilters_callback
     },
+#endif
 #ifdef HAVE_RESID
     VICE_SDL_RESID_OPTIONS
+#endif
+#ifdef HAVE_RESIDFP
+    VICE_SDL_RESIDFP_OPTIONS
 #endif
 #ifdef HAVE_USBSID
     VICE_SDL_USBSID_OPTIONS
@@ -878,16 +1508,22 @@ ui_menu_entry_t sid_vic_menu[] = {
         .type     = MENU_ENTRY_RESOURCE_TOGGLE,
         .callback = toggle_SidCart_callback
     },
+    /* CAUTION: position is hardcoded below */
     {   .string   = "SID Model",
         .type     = MENU_ENTRY_SUBMENU,
         .callback = submenu_radio_callback
     },
+#if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
     {   .string   = "Emulate filters",
         .type     = MENU_ENTRY_RESOURCE_TOGGLE,
         .callback = toggle_SidFilters_callback
     },
+#endif
 #ifdef HAVE_RESID
     VICE_SDL_RESID_OPTIONS
+#endif
+#ifdef HAVE_RESIDFP
+    VICE_SDL_RESIDFP_OPTIONS
 #endif
 #ifdef HAVE_USBSID
     VICE_SDL_USBSID_OPTIONS
@@ -925,16 +1561,22 @@ ui_menu_entry_t sid_pet_menu[] = {
         .type     = MENU_ENTRY_RESOURCE_TOGGLE,
         .callback = toggle_SidCart_callback
     },
+    /* CAUTION: position is hardcoded below */
     {   .string   = "SID Model",
         .type     = MENU_ENTRY_SUBMENU,
         .callback = submenu_radio_callback
     },
+#if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
     {   .string   = "Emulate filters",
         .type     = MENU_ENTRY_RESOURCE_TOGGLE,
         .callback = toggle_SidFilters_callback
     },
+#endif
 #ifdef HAVE_RESID
     VICE_SDL_RESID_OPTIONS
+#endif
+#ifdef HAVE_RESIDFP
+    VICE_SDL_RESIDFP_OPTIONS
 #endif
 #ifdef HAVE_USBSID
     VICE_SDL_USBSID_OPTIONS
@@ -974,16 +1616,22 @@ ui_menu_entry_t sid_plus4_menu[] = {
         .type     = MENU_ENTRY_RESOURCE_TOGGLE,
         .callback = toggle_SidCart_callback
     },
+    /* CAUTION: position is hardcoded below */
     {   .string   = "SID Model",
         .type     = MENU_ENTRY_SUBMENU,
         .callback = submenu_radio_callback
     },
+#if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
     {   .string   = "Emulate filters",
         .type     = MENU_ENTRY_RESOURCE_TOGGLE,
         .callback = toggle_SidFilters_callback
     },
+#endif
 #ifdef HAVE_RESID
     VICE_SDL_RESID_OPTIONS
+#endif
+#ifdef HAVE_RESIDFP
+    VICE_SDL_RESIDFP_OPTIONS
 #endif
 #ifdef HAVE_USBSID
     VICE_SDL_USBSID_OPTIONS
@@ -1029,6 +1677,7 @@ void uisid_menu_create(void)
     sid_engine_model_t **list = sid_get_engine_model_list();
     int i;
 
+    /* create "Sid Model" menu */
     for (i = 0; list[i]; ++i) {}
 
     sid_model_menu = lib_malloc((i + 1) * sizeof(ui_menu_entry_t));
@@ -1049,6 +1698,37 @@ void uisid_menu_create(void)
     sid_vic_menu[1].data   = (ui_callback_data_t)sid_model_menu;
     sid_pet_menu[1].data   = (ui_callback_data_t)sid_model_menu;
     sid_plus4_menu[1].data = (ui_callback_data_t)sid_model_menu;
+
+#ifdef HAVE_RESIDFP
+    /* create "SID Profile" Menu */
+    for (i = 0; filterRangeMap[i].name; ++i) {}
+
+    sid_profile_menu = lib_malloc((i + 1) * sizeof(ui_menu_entry_t));
+
+    for (i = 0; filterRangeMap[i].name; ++i) {
+        sid_profile_menu[i].action   = ACTION_NONE;
+        sid_profile_menu[i].string   = (char*)filterRangeMap[i].name;
+        sid_profile_menu[i].type     = MENU_ENTRY_RESOURCE_RADIO;
+        sid_profile_menu[i].callback = custom_SidProfile_callback;
+        sid_profile_menu[i].data     = (ui_callback_data_t)vice_int_to_ptr(i);
+    }
+    sid_profile_menu[i].string = NULL;
+
+    for (i = 0; (sid_c64_menu[i].data != (ui_callback_data_t)0xdeadc0de); ++i) {}
+    sid_c64_menu[i].data   = (ui_callback_data_t)sid_profile_menu;
+    for (i = 0; (sid_c128_menu[i].data != (ui_callback_data_t)0xdeadc0de); ++i) {}
+    sid_c128_menu[i].data  = (ui_callback_data_t)sid_profile_menu;
+    for (i = 0; (sid_cbm2_menu[i].data != (ui_callback_data_t)0xdeadc0de); ++i) {}
+    sid_cbm2_menu[i].data  = (ui_callback_data_t)sid_profile_menu;
+    for (i = 0; (sid_dtv_menu[i].data != (ui_callback_data_t)0xdeadc0de); ++i) {}
+    sid_dtv_menu[i].data   = (ui_callback_data_t)sid_profile_menu;
+    for (i = 0; (sid_vic_menu[i].data != (ui_callback_data_t)0xdeadc0de); ++i) {}
+    sid_vic_menu[i].data   = (ui_callback_data_t)sid_profile_menu;
+    for (i = 0; (sid_pet_menu[i].data != (ui_callback_data_t)0xdeadc0de); ++i) {}
+    sid_pet_menu[i].data   = (ui_callback_data_t)sid_profile_menu;
+    for (i = 0; (sid_plus4_menu[i].data != (ui_callback_data_t)0xdeadc0de); ++i) {}
+    sid_plus4_menu[i].data = (ui_callback_data_t)sid_profile_menu;
+#endif
 }
 
 /** \brief  Clean up memory used by the SID model menu
@@ -1058,4 +1738,12 @@ void uisid_menu_shutdown(void)
     if (sid_model_menu != NULL) {
         lib_free(sid_model_menu);
     }
+#ifdef HAVE_RESIDFP
+    if (sid_profile_menu != NULL) {
+        lib_free(sid_profile_menu);
+    }
+#endif
+#ifdef HAVE_USBSID
+    usbsid_boards_menu_free();
+#endif
 }

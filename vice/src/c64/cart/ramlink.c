@@ -1244,7 +1244,7 @@ int ramlink_cart_enabled(void)
 /* The timing for the parallel transfers are pretty tight */
 static void ramlink_sync_cpus(void) {
     if (maincpu_clk) {
-        drive_cpu_execute_all(maincpu_clk);
+        drive_catch_up_hook(maincpu_clk);
     }
 }
 
@@ -1596,6 +1596,7 @@ static int ramlink_io2_dump(void)
 }
 
 /* ---------------------------------------------------------------------*/
+#if USE_MMU_TRANSLATE
 int c128ramlink_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limit, int mem_config)
 {
 #if 0
@@ -1692,6 +1693,7 @@ int c128ramlink_mmu_translate(unsigned int addr, uint8_t **base, int *start, int
 
     return 0;
 }
+#endif
 
 uint8_t c128ramlink_hi_read(uint16_t addr, uint8_t *value)
 {
@@ -1907,6 +1909,7 @@ int ramlink_romh_phi2_read(uint16_t addr, uint8_t *value)
 
 /* ---------------------------------------------------------------------*/
 
+#if USE_MMU_TRANSLATE
 int ramlink_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limit)
 {
 /*
@@ -1956,6 +1959,7 @@ int ramlink_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *li
 
     return CART_READ_THROUGH;
 }
+#endif
 
 void ramlink_passthrough_changed(export_t *ex)
 {
@@ -2222,10 +2226,17 @@ int ramlink_snapshot_read_module(snapshot_t *s)
         goto fail;
     }
 
+    /* reject manipulated snapshots that would cause OOB accesses */
+    if ((rl_rombase & ~0xc000) || (rl_kernbase & ~0xc000) || (rl_rambase & ~0x1f00)) {
+        goto fail;
+    }
+
     set_enabled(1, NULL);
 
     /* set ramcard size */
-    set_size(size, NULL);
+    if (set_size((int)size, NULL) < 0) {
+        goto fail;
+    }
     /* set the cardbase via a dummy write to the address system */
     ramlink_io2_a0_a3_store(0,3);
 

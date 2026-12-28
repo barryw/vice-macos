@@ -214,6 +214,11 @@ static char *expand_shortname(vdrive_t *vdrive, char *shortname, int mode)
     char *longname;
     int longnames;
 
+    /* no name given, e.g. "CD" or "RD" without a colon */
+    if (shortname == NULL) {
+        return NULL;
+    }
+
     if (resources_get_int("FSDeviceLongNames", &longnames) < 0) {
         longnames = 0;
     }
@@ -229,6 +234,7 @@ static char *expand_shortname(vdrive_t *vdrive, char *shortname, int mode)
 
         host_dir = archdep_opendir(prefix, ARCHDEP_OPENDIR_ALL_FILES);
         if (host_dir == NULL) {
+            lib_free(longname);
             return NULL;
         }
 
@@ -331,6 +337,11 @@ int fsdevice_limit_namelength_ascii(vdrive_t *vdrive, char *name)
 int fsdevice_limit_createnamelength(vdrive_t *vdrive, char *name)
 {
     int longnames;
+
+    /* no name given, e.g. "MD" without a colon */
+    if (name == NULL) {
+        return -1;
+    }
 
     if (resources_get_int("FSDeviceLongNames", &longnames) < 0) {
         return -1;

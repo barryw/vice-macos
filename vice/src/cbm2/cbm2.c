@@ -62,6 +62,7 @@
 #include "export.h"
 #include "fliplist.h"
 #include "fsdevice.h"
+#include "fsdrive.h"
 #include "gfxoutput.h"
 #include "iecdrive.h"
 #include "init.h"
@@ -718,6 +719,9 @@ void machine_specific_reset(void)
     int delay = KBDBUF_ALARM_DELAY;
     int model = cbm2model_get();
 
+    /* real drives are reset via the IFC line, so do the same for virtual ones */
+    fsdrive_reset();
+
     ciacore_reset(machine_context.cia1);
     tpicore_reset(machine_context.tpi1);
     tpicore_reset(machine_context.tpi2);
@@ -815,6 +819,7 @@ void machine_specific_powerup(void)
     tapeport_powerup();
     joyport_powerup();
     cartridge_powerup();
+    mem_powerup();
 }
 
 void machine_specific_shutdown(void)
@@ -832,6 +837,8 @@ void machine_specific_shutdown(void)
 #ifdef HAVE_MOUSE
     mouse_shutdown();
 #endif
+
+    sid_cmdline_options_shutdown();
 
     if (!console_mode) {
         cbm2ui_shutdown();

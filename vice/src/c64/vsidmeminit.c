@@ -35,6 +35,7 @@
 #include "c64mem.h"
 #include "c64meminit.h"
 #include "c64memrom.h"
+#include "log.h"
 #include "machine.h"
 #include "resources.h"
 #include "sid.h"
@@ -42,6 +43,14 @@
 #include "vsid-debugcart.h"
 #include "vicii-mem.h"
 #include "vicii-phi1.h"
+
+/* #define DEBUG_VSIDMEMINIT */
+
+#ifdef DEBUG_VSIDMEMINIT
+#define LOG(x)  log_printf  x
+#else
+#define LOG(x)
+#endif
 
 /*
 
@@ -63,6 +72,8 @@
  7 0x07            bas       io        ker
 
 */
+
+#define NUM_CONFIGS 32
 
 /* IO is enabled at memory configs 5, 6, 7 and mirrors since game/exrom will never be changed.  */
 const unsigned int c64meminit_io_config[32] = {
@@ -127,24 +138,76 @@ static void sid_store_d700(uint16_t addr, uint8_t val)
     debugcart_store(addr, val);
 }
 
+void mem_initialize_trap_rom(void)
+{
+    int i, j;
+    LOG(("mem_initialize_trap_rom creating trap ROM opcode table"));
+    /* copy mem read tables, except with the kernal replaced by trap ROM */
+    for (i = 0; i < NUM_CONFIGS; i++) {
+        for (j = 0; j < 0x100; j++) {
+            read_func_ptr_t readfunc = mem_read_tab_get(i, j);
+            if (readfunc == c64memrom_kernal64_read) {
+                mem_read_tab_opcode_set(i, j, c64memrom_trap_read);
+                /*printf("T");*/
+            } else if (readfunc) {
+                mem_read_tab_opcode_set(i, j, readfunc);
+                /*printf(".");*/
+            } else {
+                LOG(("mem_initialize_trap_rom %d:%02x readfunc(1) is NULL", i, (unsigned)j));
+                mem_read_tab_opcode_set(i, j, NULL);
+                /*printf("0");*/
+            }
+        }
+        /*printf("\n");*/
+    }
+    /*_mem_read_tab_ptr_opcode = mem_read_tab_opcode[1];*/
+    /*_mem_read_tab_ptr_opcode = _mem_read_tab_opcode[mem_config];*/
+    LOG(("mem_initialize_trap_rom"));
+#ifdef DEBUG_VSIDMEMINIT
+    for (i = 0; i < 4; i++) {
+        unsigned int val1 = 0x42, val2 = 0x42, val3, val4;
+        unsigned int addr = 0xe000 + i;
+        read_func_ptr_t readfunc = mem_read_tab_get(0, addr >> 8);
+        if (readfunc) {
+            val1 = readfunc(addr);
+        } else {
+            LOG(("mem_initialize_trap_rom %d:%02x readfunc(2) is NULL", 0, addr));
+        }
+        readfunc = mem_read_tab_opcode_get(0x07, addr >> 8);
+        if (readfunc) {
+            val2 = readfunc(addr);
+        } else {
+            LOG(("mem_initialize_trap_rom %d:%02x readfunc(3) is NULL", 0, addr));
+        }
+        val3 = c64memrom_kernal64_read(addr);
+        val4 = c64memrom_trap_read(addr);
+        LOG(("mem_initialize_trap_rom addr:%04x read:%02x trap:%02x rom:%02x traprom:%02x", addr, val1, val2, val3, val4));
+    }
+#endif
+}
+
 void c64meminit(unsigned int base)
 {
     unsigned int i, j;
 
     /* Setup BASIC ROM at $A000-$BFFF (memory configs 3 and 7).  */
     for (i = 0xa0; i <= 0xbf; i++) {
-        uintptr_t addr = 0 - 0xa000;
+        /*uintptr_t addr = 0 - 0xa000;*/
         mem_read_tab_set(base + 3, i, c64memrom_basic64_read);
         mem_read_tab_set(base + 7, i, c64memrom_basic64_read);
-#if 0
-        mem_read_base_set(base + 3, i, c64memrom_basic64_rom - 0xa000);
-        mem_read_base_set(base + 7, i, c64memrom_basic64_rom - 0xa000);
+#if 1
+#if USE_MMU_TRANSLATE
+        mem_read_base_set(base + 3, i, (uint8_t*)((uintptr_t)c64memrom_basic64_rom - (uintptr_t)0xa000));
+        mem_read_base_set(base + 7, i, (uint8_t*)((uintptr_t)c64memrom_basic64_rom - (uintptr_t)0xa000));
+#endif
 #else
+#if USE_MMU_TRANSLATE
         mem_read_base_set(base + 3, i, (uint8_t*)addr);
         mem_read_base_set(base + 7, i, (uint8_t*)addr);
 
         mem_read_addr_set(base + 3, i, (uintptr_t)c64memrom_basic64_rom);
         mem_read_addr_set(base + 7, i, (uintptr_t)c64memrom_basic64_rom);
+#endif
 #endif
     }
 
@@ -182,26 +245,31 @@ void c64meminit(unsigned int base)
             mem_read_tab_set(base + j, 0xdf, vsid_io_read);
             mem_set_write_hook(base + j, 0xdf, vsid_io_store);
 
+#if USE_MMU_TRANSLATE
             for (i = 0xd0; i <= 0xdf; i++) {
                 mem_read_base_set(base + j, i, NULL);
             }
+#endif
         }
     }
 
     /* Setup Kernal ROM at $E000-$FFFF (memory configs 2, 3, 6, 7).  */
     for (i = 0xe0; i <= 0xff; i++) {
-        uintptr_t addr = 0 - 0xe000;
+        /*uintptr_t addr = 0 - 0xe000;*/
 
         mem_read_tab_set(base + 2, i, c64memrom_kernal64_read);
         mem_read_tab_set(base + 3, i, c64memrom_kernal64_read);
         mem_read_tab_set(base + 6, i, c64memrom_kernal64_read);
         mem_read_tab_set(base + 7, i, c64memrom_kernal64_read);
-#if 0
-        mem_read_base_set(base + 2, i, c64memrom_kernal64_rom - 0xe000);
-        mem_read_base_set(base + 3, i, c64memrom_kernal64_rom - 0xe000);
-        mem_read_base_set(base + 6, i, c64memrom_kernal64_rom - 0xe000);
-        mem_read_base_set(base + 7, i, c64memrom_kernal64_rom - 0xe000);
+#if 1
+#if USE_MMU_TRANSLATE
+        mem_read_base_set(base + 2, i, (uint8_t*)((uintptr_t)c64memrom_kernal64_rom - (uintptr_t)0xe000));
+        mem_read_base_set(base + 3, i, (uint8_t*)((uintptr_t)c64memrom_kernal64_rom - (uintptr_t)0xe000));
+        mem_read_base_set(base + 6, i, (uint8_t*)((uintptr_t)c64memrom_kernal64_rom - (uintptr_t)0xe000));
+        mem_read_base_set(base + 7, i, (uint8_t*)((uintptr_t)c64memrom_kernal64_rom - (uintptr_t)0xe000));
+#endif
 #else
+#if USE_MMU_TRANSLATE
         mem_read_base_set(base + 2, i, (uint8_t*)addr);
         mem_read_base_set(base + 3, i, (uint8_t*)addr);
         mem_read_base_set(base + 6, i, (uint8_t*)addr);
@@ -212,5 +280,8 @@ void c64meminit(unsigned int base)
         mem_read_addr_set(base + 6, i, (uintptr_t)c64memrom_kernal64_rom);
         mem_read_addr_set(base + 7, i, (uintptr_t)c64memrom_kernal64_rom);
 #endif
+#endif
     }
+
+    mem_initialize_trap_rom();
 }

@@ -67,52 +67,51 @@ void vicii_snapshot_prepare(void)
 
 
 /*
+   DTVVIC 1.3 snapshot module format:
 
-   This is the format of the VIC-II snapshot module.
-
-   Name               Type   Size   Description
-
-   AllowBadLines      BYTE   1      flag: if true, bad lines can happen
-   BadLine            BYTE   1      flag: this is a bad line
-   Blank              BYTE   1      flag: draw lines in border color
-   ColorBuf           BYTE   40     character memory buffer (loaded at bad line)
-   IdleState          BYTE   1      flag: idle state enabled
-   LPTrigger          BYTE   1      flag: light pen has been triggered
-   LPX                BYTE   1      light pen X
-   LPY                BYTE   1      light pen Y
-   MatrixBuf          BYTE   40     video matrix buffer (loaded at bad line)
-   NewSpriteDmaMask   BYTE   1      value for SpriteDmaMask after drawing
-                                    sprites
-   RamBase            DWORD  1      pointer to the start of RAM seen by the VIC
-   RasterCycle        BYTE   1      current vicii.raster cycle
-   RasterLine         WORD   1      current vicii.raster line
-   Registers          BYTE   80     VIC-II registers
-   DTVstuff           x      x      DTV stuff goes here
-   SbCollMask         BYTE   1      sprite-background collisions so far
-   SpriteDmaMask      BYTE   1      sprites having DMA turned on
-   SsCollMask         BYTE   1      sprite-sprite collisions so far
-   VBank              BYTE   1      location of memory bank
-   Vc                 WORD   1      internal VIC-II counter
-   VcAdd              BYTE   1      value to add to Vc at the end of this line
-                                    (vicii.mem_counter_inc)
-   VcBase             WORD   1      internal VIC-II memory pointer
-   VideoInt           BYTE   1      status of VIC-II IRQ (vicii.irq_status)
+   Type    | Name                   | Description
+   ----------------------------------------------
+   BYTE    | AllowBadLines          | flag: if true, bad lines can happen
+   BYTE    | BadLine                | flag: this is a bad line
+   BYTE    | Blank                  | flag: draw lines in border color
+   40*BYTE | ColorBuf               | character memory buffer (loaded at bad line)
+   BYTE    | IdleState              | flag: idle state enabled
+   BYTE    | LPTrigger              | flag: light pen has been triggered
+   BYTE    | LPX                    | light pen X
+   BYTE    | LPY                    | light pen Y
+   40*BYTE | MatrixBuf              | video matrix buffer (loaded at bad line)
+   BYTE    | NewSpriteDmaMask       | value for SpriteDmaMask after drawing sprites
+   DWORD   | RamBase                | pointer to the start of RAM seen by the VIC
+   BYTE    | RasterCycle            | current vicii.raster cycle
+   WORD    | RasterLine             | current vicii.raster line
+   80*BYTE | Registers              | VIC-II registers
+   x       | DTVstuff               | DTV stuff goes here
+   BYTE    | SbCollMask             | sprite-background collisions so far
+   BYTE    | SpriteDmaMask          | sprites having DMA turned on
+   BYTE    | SsCollMask             | sprite-sprite collisions so far
+   BYTE    | VBank                  | location of memory bank
+   WORD    | Vc                     | internal VIC-II counter
+   BYTE    | VcAdd                  | value to add to Vc at the end of this line (vicii.mem_counter_inc)
+   WORD    | VcBase                 | internal VIC-II memory pointer
+   BYTE    | VideoInt               | status of VIC-II IRQ (vicii.irq_status)
 
    [Sprite section: (repeat 8 times)]
 
-   SpriteXMemPtr      BYTE   1      sprite memory pointer
-   SpriteXMemPtrInc   BYTE   1      value to add to the MemPtr after fetch
-   SpriteXExpFlipFlop BYTE   1      sprite expansion flip-flop
+   BYTE    | SpriteXMemPtr          | sprite memory pointer
+   BYTE    | SpriteXMemPtrInc       | value to add to the MemPtr after fetch
+   BYTE    | SpriteXExpFlipFlop     | sprite expansion flip-flop
 
    [Alarm section]
-   FetchEventTick     DWORD  1      ticks for the next "fetch" (DMA) event
-   FetchEventType     BYTE   1      type of event (0: matrix, 1: sprite check, 2: sprite fetch)
+   DWORD   | FetchEventTick         | ticks for the next "fetch" (DMA) event
+   BYTE    | FetchEventType         | type of event (0: matrix, 1: sprite check, 2: sprite fetch)
+
+   NOTE: renamed from "VIC-II" to "DTVVIC" in 1.3
 
  */
 
-static char snap_module_name[] = "VIC-II";
+static char snap_module_name[] = "DTVVIC";
 #define SNAP_MAJOR 1
-#define SNAP_MINOR 2
+#define SNAP_MINOR 3
 
 int vicii_snapshot_write_module(snapshot_t *s)
 {
@@ -397,13 +396,22 @@ int vicii_snapshot_read_module(snapshot_t *s)
         unsigned int line = vicii.regs[0x12] | ((vicii.regs[0x11] & 0x80) << 1);
 
         if (line < (unsigned int)vicii.screen_height) {
-            vicii.raster_irq_clk = (VICII_LINE_START_CLK(maincpu_clk)
+            /* the snapshot can be taken on any line: count from the
+               start of the current frame */
+            CLOCK frame_start = VICII_LINE_START_CLK(maincpu_clk)
+                                - ((CLOCK)VICII_RASTER_Y(maincpu_clk) * vicii.cycles_per_line);
+
+            vicii.raster_irq_clk = (frame_start
                                     + VICII_RASTER_IRQ_DELAY - INTERRUPT_DELAY
                                     + (vicii.cycles_per_line * line));
             vicii.raster_irq_clk += vicii.raster_irq_offset;
             /* Raster interrupts on line 0 are delayed by 1 cycle.  */
             if (line == 0) {
                 vicii.raster_irq_clk++;
+            }
+            /* this frame's interrupt has been served already */
+            if (vicii.raster_irq_clk <= maincpu_clk) {
+                vicii.raster_irq_clk += vicii.screen_height * vicii.cycles_per_line;
             }
 
             alarm_set(vicii.raster_irq_alarm, vicii.raster_irq_clk);

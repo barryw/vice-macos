@@ -34,9 +34,11 @@
 #include "tap.h"
 #include "tape.h"
 #include "tapecart.h"
+#include "cascom.h"
 #include "tapeport.h"
 #include "tape-snapshot.h"
 
+int board_type = 0;
 
 /*******************************************************************************
     tape
@@ -87,8 +89,18 @@ int tape_image_detach(unsigned int unit)
     return 0;
 }
 
+int tape_image_probe(const char *name)
+{
+    return 0;
+}
+
 void tape_image_detach_all(void)
 {
+}
+
+int tap_probe(const char *filename)
+{
+    return 0;
 }
 
 int tap_seek_start(tap_t *tap)
@@ -190,6 +202,20 @@ tapeport_desc_t *tapeport_get_valid_devices(int port, int sort)
 const char *tapeport_get_device_type_desc(int type)
 {
     return NULL;
+}
+
+char **cascom_audio_device_list(int want_input)
+{
+    return NULL;
+}
+
+char **cascom_serial_device_list(void)
+{
+    return NULL;
+}
+
+void cascom_device_list_free(char **list)
+{
 }
 
 int tapeport_valid_port(int port)

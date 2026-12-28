@@ -32,7 +32,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "c128-resources.h"
 #include "c128.h"
@@ -57,6 +56,7 @@
 #include "log.h"
 #include "machine.h"
 #include "maincpu.h"
+#include "mem_bank_dynamic.h"
 #include "monitor.h"
 #include "ram.h"
 #include "reu.h"
@@ -74,8 +74,15 @@
 #include "z80mem.h"
 #include "video.h"
 
+/* #define DEBUG_MEM */
 /* #define DEBUG_MMU */
 /* #define DEBUG_KEYS */
+
+#ifdef DEBUG_MEM
+#define DBG(x) log_printf  x
+#else
+#define DBG(x)
+#endif
 
 #ifdef DEBUG_MMU
 #define DEBUG_PRINT(x) log_printf  x
@@ -124,9 +131,12 @@ uint8_t *mem_page_zero, *mem_page_one;
 read_func_ptr_t *_mem_read_tab_ptr;
 store_func_ptr_t *_mem_write_tab_ptr;
 read_func_ptr_t *_mem_read_tab_ptr_dummy;
+read_func_ptr_t *_mem_read_tab_ptr_opcode; /* opcode fetches (used by traps) */
 store_func_ptr_t *_mem_write_tab_ptr_dummy;
+#if USE_MMU_TRANSLATE
 static uint8_t **_mem_read_base_tab_ptr;
 static uint32_t *mem_read_limit_tab_ptr;
+#endif
 
 #define NUM_CONFIGS64  32
 #define NUM_CONFIGS128 256
@@ -135,11 +145,15 @@ static uint32_t *mem_read_limit_tab_ptr;
 /* Memory read and write tables.  */
 static store_func_ptr_t mem_write_tab[NUM_VBANKS][NUM_CONFIGS][0x101];
 static read_func_ptr_t mem_read_tab[NUM_CONFIGS][0x101];
+static read_func_ptr_t mem_read_tab_opcode[NUM_CONFIGS][0x101]; /* opcode fetches (used by traps) */
+#if USE_MMU_TRANSLATE
 static uint8_t *mem_read_base_tab[NUM_CONFIGS][0x101];
 static uint32_t mem_read_limit_tab[NUM_CONFIGS][0x101];
-
+#endif
+/* Memory read and write tables. (watchpoint handling) */
 static store_func_ptr_t mem_write_tab_watch[0x101];
 static read_func_ptr_t mem_read_tab_watch[0x101];
+static read_func_ptr_t mem_read_tab_watch_opcode[0x101];
 
 /* Current video bank (0, 1, 2 or 3 in the first bank,
    4, 5, 6 or 7 in the second bank).  */
@@ -184,10 +198,19 @@ static void watch_store(uint16_t addr, uint8_t value)
     mem_write_tab[vbank][mem_config][addr >> 8](addr, value);
 }
 
+static uint8_t watch_opcode_read(uint16_t addr)
+{
+    monitor_watch_push_load_addr(addr, e_comp_space);
+    return mem_read_tab_opcode[mem_config][addr >> 8](addr);
+}
+
 /* called by mem_update_config(), mem_toggle_watchpoints() */
 static void mem_update_tab_ptrs(int flag)
 {
     if (flag) {
+        /* enable watchpoints on opcode fetches */
+        _mem_read_tab_ptr_opcode = mem_read_tab_watch_opcode;
+        /* enable watchpoints on regular accesses */
         _mem_read_tab_ptr = mem_read_tab_watch;
         _mem_write_tab_ptr = mem_write_tab_watch;
         if (flag > 1) {
@@ -204,6 +227,7 @@ static void mem_update_tab_ptrs(int flag)
         _mem_write_tab_ptr = mem_write_tab[vbank][mem_config];
         _mem_read_tab_ptr_dummy = mem_read_tab[mem_config];
         _mem_write_tab_ptr_dummy = mem_write_tab[vbank][mem_config];
+        _mem_read_tab_ptr_opcode = mem_read_tab_opcode[mem_config];
     }
 }
 
@@ -529,11 +553,11 @@ void mem_update_config(int config)
 
     mem_update_tab_ptrs(watchpoints_active);
 
+#if USE_MMU_TRANSLATE
     _mem_read_base_tab_ptr = mem_read_base_tab[config];
     mem_read_limit_tab_ptr = mem_read_limit_tab[config];
-
     maincpu_resync_limits();
-
+#endif
     if (config < NUM_CONFIGS64) {
         /* 64 mode */
         if (mem_machine_type == C128_MACHINE_INT) {
@@ -1536,22 +1560,41 @@ void mem_read_tab_set(unsigned int base, unsigned int index, read_func_ptr_t rea
     mem_read_tab[base][index] = read_func;
 }
 
+read_func_ptr_t mem_read_tab_get(unsigned int base, unsigned int index)
+{
+    return mem_read_tab[base][index];
+}
+
+read_func_ptr_t mem_read_tab_opcode_get(unsigned int base, unsigned int index)
+{
+    return mem_read_tab_opcode[base][index];
+}
+
+void mem_read_tab_opcode_set(unsigned int base, unsigned int index, read_func_ptr_t read_func)
+{
+    mem_read_tab_opcode[base][index] = read_func;
+}
+
+#if USE_MMU_TRANSLATE
 /* set c128 base */
 void mem_read_base_set(unsigned int base, unsigned int index, uint8_t *mem_ptr)
 {
     mem_read_base_tab[base][index] = mem_ptr;
 }
 
+#if 0
 /* add actual pointer */
 void mem_read_addr_set(unsigned int base, unsigned int index, uintptr_t addr)
 {
     mem_read_base_tab[base][index] += addr;
 }
+#endif
 
 void mem_read_limit_set(unsigned int base, unsigned int index, uint32_t limit)
 {
     mem_read_limit_tab[base][index] = limit;
 }
+#endif
 
 static void c64mode_ffxx_store(uint16_t addr, uint8_t value)
 {
@@ -1570,25 +1613,92 @@ static void c64mode_ffxx_store(uint16_t addr, uint8_t value)
     }
 }
 
+#if USE_MMU_TRANSLATE
 static char c64mem_read_base_tab[32][0x101];
+#endif
+
+void mem_initialize_trap_rom_c128(void)
+{
+    int i, j;
+    DBG(("mem_initialize_trap_rom_c128"));
+    /* copy mem read tables, except with the kernal replaced by trap ROM */
+    for (i = NUM_CONFIGS64; i < NUM_CONFIGS128; i++) {
+        for (j = 0; j < 0x100; j++) {
+            read_func_ptr_t readfunc = mem_read_tab_get(i, j);
+            if (readfunc == c128memrom_kernal_read) {
+                DBG(("trap read c128 kernal config:%d addr:0x%02x00", i, (unsigned)j));
+                mem_read_tab_opcode_set(i, j, c128memrom_trap_read);
+                /*printf("T");*/
+            } else if (readfunc == hi_read) {
+                DBG(("trap read c128 hi_read config:%d addr:0x%02x00", i, (unsigned)j));
+                mem_read_tab_opcode_set(i, j, c128memrom_trap_read);
+                /*printf("T");*/
+#if 0
+            } else if ((readfunc == c64memrom_kernal64_read) || (readfunc == c64memrom_trap_read)) {
+                DBG(("trap read other config:%d addr:0x%02x00", i, (unsigned)j));
+                mem_read_tab_opcode_set(i, j, c128memrom_trap_read);
+                /*printf("T");*/
+#endif
+            } else if (readfunc) {
+                mem_read_tab_opcode_set(i, j, readfunc);
+                /*if (readfunc) {
+                    printf(".");
+                } else {
+                    printf("0");
+                }*/
+            } else {
+                DBG(("mem_initialize_trap_rom_c128 %d:%02x readfunc(1) is NULL", i, (unsigned)j));
+                mem_read_tab_opcode_set(i, j, NULL);
+            }
+        }
+        /*printf("\n");*/
+    }
+    _mem_read_tab_ptr_opcode = mem_read_tab_opcode[NUM_CONFIGS64];
+#ifdef DEBUG_MEM
+    DBG(("mem_initialize_trap_rom_c128"));
+
+    for (i = 0; i < 4; i++) {
+        unsigned int val1 = 0x42, val2 = 0x42, val3, val4;
+        unsigned int addr = 0xe000 + i;
+        read_func_ptr_t readfunc = mem_read_tab_get(NUM_CONFIGS64 + 7, addr >> 8);
+        if (readfunc) {
+            val1 = readfunc(addr);
+        } else {
+            DBG(("mem_initialize_trap_rom_c128 %d:%02x readfunc(2) is NULL", 0, addr));
+        }
+        readfunc = mem_read_tab_opcode_get(NUM_CONFIGS64 + 7, addr >> 8);
+        if (readfunc) {
+            val2 = readfunc(addr);
+        } else {
+            DBG(("mem_initialize_trap_rom_c128 %d:%02x readfunc(3) is NULL", 0, addr));
+        }
+        val3 = c128memrom_kernal_read(addr);
+        val4 = c128memrom_trap_read(addr);
+        DBG(("mem_initialize_trap_rom_c128 addr:%04x read:%02x trap:%02x rom:%02x traprom:%02x", addr, val1, val2, val3, val4));
+    }
+#endif
+}
 
 void mem_initialize_memory(void)
 {
     int i, j, k;
     int base;
 
+    DBG(("mem_initialize_memory (c128)"));
+
     mem_chargen_rom_ptr = mem_chargen_rom;
     mem_color_ram_cpu = mem_color_ram;
     mem_color_ram_vicii = mem_color_ram;
-
+#if USE_MMU_TRANSLATE
     for (j = 0; j < NUM_CONFIGS; j++) {
         for (i = 0; i <= 0x100; i++) {
             mem_read_limit_tab[j][i] = 0;
         }
     }
-
+#endif
     for (i = 0; i <= 0x100; i++) {
         mem_read_tab_watch[i] = watch_read;
+        mem_read_tab_watch_opcode[i] = watch_opcode_read;
         mem_write_tab_watch[i] = watch_store;
     }
 
@@ -1600,15 +1710,21 @@ void mem_initialize_memory(void)
     for (i = 0; i < 32; i++) {
         mem_set_write_hook(base + i, 0, zero_store);
         mem_read_tab[base + i][0] = zero_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[base + i][0] = mem_ram;
+#endif
         mem_set_write_hook(base + i, 1, one_store);
         mem_read_tab[base + i][1] = one_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[base + i][1] = mem_ram;
+#endif
 
         /* Use lo_read/lo_store for possibly shared bottom memory area in $0200-$3fff */
         for (j = 2; j <= 0x3f; j++) {
             mem_read_tab[base + i][j] = lo_read;
+#if USE_MMU_TRANSLATE
             mem_read_base_tab[base + i][j] = mem_ram;
+#endif
             for (k = 0; k < NUM_VBANKS; k++) {
                 if ((j & 0xc0) == (k << 6)) {
                     switch (j & 0x3f) {
@@ -1630,7 +1746,9 @@ void mem_initialize_memory(void)
         /* use normal ram_read/ram_store for $4000-$bfff */
         for (j = 0x40; j <= 0xbf; j++) {
             mem_read_tab[base + i][j] = ram_read;
+#if USE_MMU_TRANSLATE
             mem_read_base_tab[base + i][j] = mem_ram;
+#endif
             for (k = 0; k < NUM_VBANKS; k++) {
                 if ((j & 0xc0) == (k << 6)) {
                     switch (j & 0x3f) {
@@ -1651,7 +1769,9 @@ void mem_initialize_memory(void)
 
         for (j = 0xc0; j <= 0xfe; j++) {
             mem_read_tab[base + i][j] = top_shared_read;
+#if USE_MMU_TRANSLATE
             mem_read_base_tab[base + i][j] = mem_ram;
+#endif
             for (k = 0; k < NUM_VBANKS; k++) {
                 if ((j & 0xc0) == (k << 6)) {
                     switch (j & 0x3f) {
@@ -1670,7 +1790,9 @@ void mem_initialize_memory(void)
             }
         }
         mem_read_tab[base + i][0xff] = top_shared_read;
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[base + i][0xff] = mem_ram;
+#endif
 
         /* vbank access is handled within `ram_hi_store()'.  */
         mem_set_write_hook(base + i, 0xff, c64mode_ffxx_store);
@@ -1679,7 +1801,7 @@ void mem_initialize_memory(void)
     /* Setup character generator ROM at $D000-$DFFF (memory configs 1, 2,
        3, 9, 10, 11, 26, 27).  */
     for (i = 0xd0; i <= 0xdf; i++) {
-        uintptr_t addr = 0 - 0xd000;
+        /*uintptr_t addr = 0 - 0xd000;*/
 
         mem_read_tab[base + 1][i] = chargen_read;
         mem_read_tab[base + 2][i] = chargen_read;
@@ -1689,15 +1811,16 @@ void mem_initialize_memory(void)
         mem_read_tab[base + 11][i] = chargen_read;
         mem_read_tab[base + 26][i] = chargen_read;
         mem_read_tab[base + 27][i] = chargen_read;
-#if 0
-        mem_read_base_tab[base + 1][i] = (uint8_t *)(mem_chargen_rom - (uint8_t *)0xd000);
-        mem_read_base_tab[base + 2][i] = (uint8_t *)(mem_chargen_rom - (uint8_t *)0xd000);
-        mem_read_base_tab[base + 3][i] = (uint8_t *)(mem_chargen_rom - (uint8_t *)0xd000);
-        mem_read_base_tab[base + 9][i] = (uint8_t *)(mem_chargen_rom - (uint8_t *)0xd000);
-        mem_read_base_tab[base + 10][i] = (uint8_t *)(mem_chargen_rom - (uint8_t *)0xd000);
-        mem_read_base_tab[base + 11][i] = (uint8_t *)(mem_chargen_rom - (uint8_t *)0xd000);
-        mem_read_base_tab[base + 26][i] = (uint8_t *)(mem_chargen_rom - (uint8_t *)0xd000);
-        mem_read_base_tab[base + 27][i] = (uint8_t *)(mem_chargen_rom - (uint8_t *)0xd000);
+#if USE_MMU_TRANSLATE
+#if 1
+        mem_read_base_tab[base + 1][i] = (uint8_t *)((uintptr_t)mem_chargen_rom - (uintptr_t)0xd000);
+        mem_read_base_tab[base + 2][i] = (uint8_t *)((uintptr_t)mem_chargen_rom - (uintptr_t)0xd000);
+        mem_read_base_tab[base + 3][i] = (uint8_t *)((uintptr_t)mem_chargen_rom - (uintptr_t)0xd000);
+        mem_read_base_tab[base + 9][i] = (uint8_t *)((uintptr_t)mem_chargen_rom - (uintptr_t)0xd000);
+        mem_read_base_tab[base + 10][i] = (uint8_t *)((uintptr_t)mem_chargen_rom - (uintptr_t)0xd000);
+        mem_read_base_tab[base + 11][i] = (uint8_t *)((uintptr_t)mem_chargen_rom - (uintptr_t)0xd000);
+        mem_read_base_tab[base + 26][i] = (uint8_t *)((uintptr_t)mem_chargen_rom - (uintptr_t)0xd000);
+        mem_read_base_tab[base + 27][i] = (uint8_t *)((uintptr_t)mem_chargen_rom - (uintptr_t)0xd000);
 #else
         mem_read_base_set(base + 1, i, (uint8_t*)addr);
         mem_read_base_set(base + 2, i, (uint8_t*)addr);
@@ -1717,11 +1840,13 @@ void mem_initialize_memory(void)
         mem_read_addr_set(base + 26, i, (uintptr_t)mem_chargen_rom);
         mem_read_addr_set(base + 27, i, (uintptr_t)mem_chargen_rom);
 #endif
+#endif
     }
 
-    c64meminit(base);
+    c64meminit(base); /* handles ROMs and I/O */
+#if USE_MMU_TRANSLATE
     mem_limit_init();
-
+#endif
     /* Setup C128 specific I/O at $D000-$DFFF.  */
     /* FIXME: no support for ultimax at $D000 - see c64 code */
     for (j = 0; j < 32; j++) {
@@ -1761,14 +1886,21 @@ void mem_initialize_memory(void)
         }
     }
 
+    mem_initialize_trap_rom_c128();
+
+    /* wrap around */
     for (i = base; i < base + 32; i++) {
         mem_read_tab[i][0x100] = mem_read_tab[i][0];
+        mem_read_tab_opcode[i][0x100] = mem_read_tab_opcode[i][0];
         for (j = 0; j < NUM_VBANKS; j++) {
             mem_write_tab[j][i][0x100] = mem_write_tab[j][i][0];
         }
+#if USE_MMU_TRANSLATE
         mem_read_base_tab[i][0x100] = mem_read_base_tab[i][0];
+#endif
     }
 
+#if USE_MMU_TRANSLATE
     /* Keep track of which mem_read_base_tab entries are set to mem_ram so
        when we switch to c64 mode, we can update only those entries. */
     for (j = 0; j < 32; j++) {
@@ -1776,7 +1908,7 @@ void mem_initialize_memory(void)
             c64mem_read_base_tab[j][i] = (mem_read_base_tab[j][i] == mem_ram);
         }
     }
-
+#endif
     vicii_set_chargen_addr_options(0xffff, 0xffff);
 
     mmu_reset();
@@ -1793,15 +1925,20 @@ void mem_initialize_memory(void)
     base = NUM_CONFIGS64;
     _mem_read_tab_ptr = mem_read_tab[base];
     _mem_write_tab_ptr = mem_write_tab[vbank][base];
+#if USE_MMU_TRANSLATE
     _mem_read_base_tab_ptr = mem_read_base_tab[base];
     mem_read_limit_tab_ptr = mem_read_limit_tab[base];
-
+#endif
     c64pla_pport_reset();
+    /* the next function needs to be called to update the pport.data_read so
+       that it reflects the impact the external pull up resistors have.
+       fix for bug #2121. */
+    mem_pla_config_changed();
 
     cartridge_init_config();
 }
 
-
+#if USE_MMU_TRANSLATE
 void mem_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limit)
 {
     uint8_t *p = _mem_read_base_tab_ptr[addr >> 8];
@@ -1835,12 +1972,15 @@ void mem_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limit
         *limit = 0;
     }
 }
+#endif
 
 /* Set up the memory map for the c64 mode */
+/* NOTE: shared_mem is mmu[6] */
 void mem_initialize_go64_memory_bank(uint8_t shared_mem)
 {
-    int i, j;
     int base = 0;
+#if USE_MMU_TRANSLATE
+    int i, j;
     int shared_size = shared_mem & 3;
     int shared_loc = (shared_mem >> 2) & 3;
 
@@ -1951,6 +2091,7 @@ void mem_initialize_go64_memory_bank(uint8_t shared_mem)
             }
         }
     }
+#endif
 
 /* FIXME: Do we need this again? */
     c64meminit(base);
@@ -2185,6 +2326,7 @@ uint8_t read_bank_io(uint16_t addr)
 
 static uint8_t peek_bank_io(uint16_t addr)
 {
+    DBG(("peek_bank_io addr:%04x", addr));
     switch (addr & 0xff00) {
         case 0xd000:
             return c64io_d000_peek(addr);
@@ -2393,81 +2535,51 @@ static const int bankflags256[MAXBANKS + 1] = {
     -1
 };
 
+static const mem_bank_dynamic_config_t bank_dyn_config_128 = {
+    .base_banknames   = banknames128,
+    .base_banknums    = banknums128,
+    .base_bankindex   = bankindex128,
+    .base_bankflags   = bankflags128,
+};
+static const mem_bank_dynamic_config_t bank_dyn_config_256 = {
+    .base_banknames   = banknames256,
+    .base_banknums    = banknums256,
+    .base_bankindex   = bankindex256,
+    .base_bankflags   = bankflags256,
+};
+static mem_bank_dynamic_t bank_dyn_128 = { .cfg = &bank_dyn_config_128 };
+static mem_bank_dynamic_t bank_dyn_256 = { .cfg = &bank_dyn_config_256 };
+
+/* Return the instance for the current c128_full_banks mode. */
+static mem_bank_dynamic_t *get_bank_dyn(void)
+{
+    return c128_full_banks ? &bank_dyn_256 : &bank_dyn_128;
+}
+
 const char **mem_bank_list(void)
 {
-    return (c128_full_banks) ? banknames256 : banknames128;
+    return mem_bank_dynamic_list(get_bank_dyn());
 }
 
 const int *mem_bank_list_nos(void) {
-    return (c128_full_banks) ? banknums256 : banknums128;
+    return mem_bank_dynamic_list_nos(get_bank_dyn());
 }
 
 /* return bank number for a given literal bank name */
 int mem_bank_from_name(const char *name)
 {
-    int i = 0;
-
-    if (c128_full_banks) {
-        while (banknames256[i]) {
-            if (!strcmp(name, banknames256[i])) {
-                return banknums256[i];
-            }
-            i++;
-        }
-    } else {
-        while (banknames128[i]) {
-            if (!strcmp(name, banknames128[i])) {
-                return banknums128[i];
-            }
-            i++;
-        }
-    }
-    return -1;
+    return mem_bank_dynamic_from_name(get_bank_dyn(), name);
 }
 
 /* return current index for a given bank */
 int mem_bank_index_from_bank(int bank)
 {
-    int i = 0;
-
-    if (c128_full_banks) {
-        while (banknums256[i] > -1) {
-            if (banknums256[i] == bank) {
-                return bankindex256[i];
-            }
-            i++;
-        }
-    } else {
-        while (banknums128[i] > -1) {
-            if (banknums128[i] == bank) {
-                return bankindex128[i];
-            }
-            i++;
-        }
-    }
-    return -1;
+    return mem_bank_dynamic_index_from_bank(get_bank_dyn(), bank);
 }
 
 int mem_bank_flags_from_bank(int bank)
 {
-    int i = 0;
-
-    if (c128_full_banks) {
-        while (banknums256[i] > -1) {
-            if (banknums256[i] == bank) {
-                return bankflags256[i];
-            }
-            i++;
-        }
-    } else {
-        while (banknums128[i] > -1) {
-            if (banknums128[i] == bank) {
-                return bankflags128[i];
-            }
-            i++;
-        }
-    }
-    return -1;
+    return mem_bank_dynamic_flags_from_bank(get_bank_dyn(), bank);
 }
 
 static int mem_bank_translate_128_to_256(int bank)
@@ -2502,6 +2614,12 @@ static int mem_bank_translate_128_to_256(int bank)
 uint8_t mem_bank_read(int bank, uint16_t addr, void *context)
 {
     int real_bank = bank;
+    uint8_t v;
+
+    /* Cartridge banks -- dispatch before 128->256 translation. */
+    if (mem_bank_dynamic_try_read(get_bank_dyn(), bank, addr, &v)) {
+        return v;
+    }
 
     if (!c128_full_banks) {
         real_bank = mem_bank_translate_128_to_256(bank);
@@ -2702,27 +2820,91 @@ static uint8_t mem_peek_with_config_c128(int config, uint16_t addr, void *contex
 }
 
 /* ram peek for c64 */
-/* dealing with all the cases while considering shared ram is a pain. instead
-   just use the CPU MMU tables to find the base and add the address. */
-static uint8_t ram_peek_c64(uint16_t addr)
-{
-    uint8_t *b = mem_read_base_tab[mem_config][addr >> 8];
 
+/* dealing with all the cases while considering shared ram is a pain. instead
+   just use the CPU MMU tables to find the base and add the address.
+
+   NOTE: this is only called from mem_peek_with_config_c64 below
+*/
+static uint8_t ram_peek_c64(int config, uint16_t addr)
+{
+    /* FIXME: we really can't use the base pointer for this */
+#if USE_MMU_TRANSLATE
+    uint8_t *b = mem_read_base_tab[config][addr >> 8];
+#endif
     if ((addr & 0xff00) == 0x0000) {
         return zero_peek(addr);
     } else if ((addr & 0xff00) == 0x0100) {
         return one_peek(addr);
     }
-
+#if USE_MMU_TRANSLATE
     return b[addr];
+#else
+    /* log_warning(LOG_DEFAULT, "FIXME: ram_peek_c64 mem_config:%02x addr:%04x", (unsigned)config, addr); */
+    /* return ram_peek(addr); */ /* this is wrong */
+{
+    /* this essentially does what mem_initialize_go64_memory_bank did before */
+
+    int shared_mem = mmu_peek(6);
+    int shared_size = shared_mem & 3;
+    int shared_loc = (shared_mem >> 2) & 3;
+
+    if (/* (addr >= 0x0000) && */ (addr <= 0x03ff)) {
+        /* check if $0000-$03ff is shared or not */
+        if (shared_loc == 1 || shared_loc == 3) {
+            return mem_ram[addr];   /* shared, so bank 0 */
+        }
+    } else if ((addr >= 0x0400) && (addr <= 0x0fff)) {
+        /* check if $0400-$0fff is shared or not */
+        if ((shared_loc == 1 || shared_loc == 3 ) && shared_size != 0) {
+            return mem_ram[addr];   /* shared, so bank 0 */
+        }
+    } else if ((addr >= 0x1000) && (addr <= 0x1fff)) {
+        /* check if $1000-$1fff is shared or not */
+        if ((shared_loc == 1 || shared_loc == 3 ) && (shared_size == 2 || shared_size == 3)) {
+            return mem_ram[addr];   /* shared, so bank 0 */
+        }
+    } else if ((addr >= 0x2000) && (addr <= 0x3fff)) {
+        /* check if $2000-$3fff is shared or not */
+        if ((shared_loc == 1 || shared_loc == 3 ) && shared_size == 3) {
+            return mem_ram[addr];   /* shared, so bank 0 */
+        }
+    } else if ((addr >= 0x4000) && (addr <= 0xbfff)) {
+        /* $4000-$bfff is always current ram bank*/
+    } else if ((addr >= 0xc000) && (addr <= 0xdfff)) {
+        /* check if $c000-$dfff is shared or not */
+        if ((shared_loc == 2 || shared_loc == 3 ) && shared_size == 3) {
+            return mem_ram[addr];   /* shared, so bank 0 */
+        }
+    } else if ((addr >= 0xe000) && (addr <= 0xefff)) {
+        /* check if $e000-$efff is shared or not */
+        if ((shared_loc == 2 || shared_loc == 3 ) && (shared_size == 2 || shared_size == 3)) {
+            return mem_ram[addr];   /* shared, so bank 0 */
+        }
+    } else if ((addr >= 0xf000) && (addr <= 0xfbff)) {
+        /* check if $f000-$fbff is shared or not */
+        if ((shared_loc == 2 || shared_loc == 3 ) && shared_size != 0) {
+            return mem_ram[addr];   /* shared, so bank 0 */
+        }
+    } else if ((addr >= 0xfc00) /* && (addr <= 0xffff) */) {
+        /* check if $fc00-$ffff is shared or not */
+        if (shared_loc == 2 || shared_loc == 3) {
+            return mem_ram[addr];   /* shared, so bank 0 */
+        }
+    }
+}
+    /* not shared */
+    return ram_bank[addr];
+#endif
 }
 
 /* "config" here is between 0 and 31 */
 static uint8_t mem_peek_with_config_c64(int config, uint16_t addr, void *context)
 {
+    DBG(("mem_peek_with_config_c64 config:%d addr:%04x", config, addr));
     /* special case to read the CPU port of the 6510 */
     if (addr < 2) {
-        return ram_peek_c64(addr);
+        return ram_peek_c64(config, addr);
     }
 
     /* we must check for which bank is currently active */
@@ -2745,7 +2927,7 @@ static uint8_t mem_peek_with_config_c64(int config, uint16_t addr, void *context
     if (c64meminit_io_config[config] == 2) {
         /* ultimax mode */
         if (/*addr >= 0x0000 &&*/ addr <= 0x0fff) {
-            return ram_peek_c64(addr);
+            return ram_peek_c64(config, addr);
         }
         return cartridge_peek_mem(addr);
     }
@@ -2765,7 +2947,7 @@ static uint8_t mem_peek_with_config_c64(int config, uint16_t addr, void *context
             return mem_chargen_rom[addr & 0x0fff];
         }
     }
-    return ram_peek_c64(addr);
+    return ram_peek_c64(config, addr);
 }
 
 uint8_t mem_peek_with_config(int config, uint16_t addr, void *context)
@@ -2785,7 +2967,7 @@ uint8_t mem_peek_with_config(int config, uint16_t addr, void *context)
 uint8_t mem_bank_peek(int bank, uint16_t addr, void *context)
 {
     int real_bank = bank;
-
+    DBG(("mem_bank_peek bank:%d addr:%04x", bank, addr));
     if (!c128_full_banks) {
         real_bank = mem_bank_translate_128_to_256(bank);
     }
@@ -2820,7 +3002,7 @@ uint8_t mem_bank_peek(int bank, uint16_t addr, void *context)
 void mem_bank_write(int bank, uint16_t addr, uint8_t byte, void *context)
 {
     int real_bank = bank;
-
+    DBG(("mem_bank_write bank:%d addr:%04x", bank, addr));
     if (!c128_full_banks) {
         real_bank = mem_bank_translate_128_to_256(bank);
     }

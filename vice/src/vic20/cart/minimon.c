@@ -205,7 +205,7 @@ static void clear_ram(void)
 static void clear_eprom(void)
 {
     DBG(("clear_rom: clear buffer with EPROM pattern"));
-    memset(minimon_rom, CART_ROM_SIZE, 0xff);
+    memset(minimon_rom, 0xff, CART_ROM_SIZE);
 }
 
 static void allocate_rom(void)
@@ -775,6 +775,10 @@ int minimon_bin_attach(const char *filename, uint8_t *rawcart)
 {
     DBG(("minimon_bin_attach"));
 
+    if (minimon_enabled) {
+        minimon_detach();
+    }
+
     allocate_rom();
     clear_eprom();
 
@@ -983,8 +987,12 @@ int minimon_snapshot_read_module(snapshot_t *s)
 
     minimon_bios_type = CARTRIDGE_FILETYPE_SNAPSHOT;
 
-    mem_cart_blocks = VIC_CART_IO2 | VIC_CART_IO3;
-    mem_initialize_memory();
+    if (export_add(&export_res23) < 0) {
+        return -1;
+    }
+
+    io_register();
+    minimon_alarm_install();
 
     return 0;
 }

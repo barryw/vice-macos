@@ -35,6 +35,7 @@
 #include "archdep.h"
 #include "autostart.h"
 #include "debug.h"
+#include "drive.h"
 #include "interrupt.h"
 #include "log.h"
 #include "machine.h"
@@ -80,6 +81,7 @@ log_t maincpu_log = LOG_DEFAULT;
 /* ------------------------------------------------------------------------- */
 
 /* Implement the hack to make opcode fetches faster.  */
+#if USE_MMU_TRANSLATE
 #define JUMP(addr)                                                                         \
     do {                                                                                   \
         reg_pc = (unsigned int)(addr);                                                     \
@@ -87,7 +89,12 @@ log_t maincpu_log = LOG_DEFAULT;
             mem_mmu_translate((unsigned int)(addr), &bank_base, &bank_start, &bank_limit); \
         }                                                                                  \
     } while (0)
-
+#else
+#define JUMP(addr)                                                                         \
+    do {                                                                                   \
+        reg_pc = (unsigned int)(addr);                                                     \
+    } while (0)
+#endif
 /* ------------------------------------------------------------------------- */
 
 #ifdef FEATURE_CPUMEMHISTORY
@@ -106,6 +113,11 @@ log_t maincpu_log = LOG_DEFAULT;
 #ifndef LOAD
 #define LOAD(addr) \
     memmap_mem_read(addr)
+#endif
+
+#ifndef LOAD_OPCODE
+#define LOAD_OPCODE(addr) \
+    memmap_mem_read_opcode(addr)
 #endif
 
 #ifndef STORE_ZERO
@@ -149,6 +161,11 @@ log_t maincpu_log = LOG_DEFAULT;
 #ifndef LOAD
 #define LOAD(addr) \
     (*_mem_read_tab_ptr[(addr) >> 8])((uint16_t)(addr))
+#endif
+
+#ifndef LOAD_OPCODE
+#define LOAD_OPCODE(addr) \
+    (*_mem_read_tab_ptr_opcode[(addr) >> 8])((uint16_t)(addr))
 #endif
 
 #ifndef STORE_ZERO
@@ -511,6 +528,7 @@ inline static int interrupt_check_irq_delay(interrupt_cpu_status_t *cs,
 unsigned int reg_pc;
 #endif
 
+#if USE_MMU_TRANSLATE
 static bool bank_base_ready = false;
 static uint8_t *bank_base = NULL;
 static int bank_start = 0;
@@ -522,7 +540,9 @@ void maincpu_resync_limits(void)
         mem_mmu_translate(reg_pc, &bank_base, &bank_start, &bank_limit);
     }
 }
+#endif
 
+/* This doesn't return. The thread will directly exit when requested. */
 void maincpu_mainloop(void)
 {
 #define ORIGIN_MEMSPACE (e_comp_space)
@@ -538,6 +558,7 @@ void maincpu_mainloop(void)
     int reg_x_idx = 2;
     int reg_y_idx = 1;
 
+#if USE_MMU_TRANSLATE
 #define reg_a_write(c)                      \
     do {                                    \
         dtv_registers[reg_a_write_idx] = c; \
@@ -545,7 +566,16 @@ void maincpu_mainloop(void)
             maincpu_resync_limits();        \
         }                                   \
     } while (0);
+#else
+#define reg_a_write(c)                      \
+    do {                                    \
+        dtv_registers[reg_a_write_idx] = c; \
+    } while (0);
+#endif
+
 #define reg_a_read dtv_registers[reg_a_read_idx]
+
+#if USE_MMU_TRANSLATE
 #define reg_x_write(c)                \
     do {                              \
         dtv_registers[reg_x_idx] = c; \
@@ -553,8 +583,16 @@ void maincpu_mainloop(void)
             maincpu_resync_limits();  \
         }                             \
     } while (0);
+#else
+#define reg_x_write(c)                \
+    do {                              \
+        dtv_registers[reg_x_idx] = c; \
+    } while (0);
+#endif
 
 #define reg_x_read dtv_registers[reg_x_idx]
+
+#if USE_MMU_TRANSLATE
 #define reg_y_write(c)                \
     do {                              \
         dtv_registers[reg_y_idx] = c; \
@@ -562,6 +600,13 @@ void maincpu_mainloop(void)
             maincpu_resync_limits();  \
         }                             \
     } while (0);
+#else
+#define reg_y_write(c)                \
+    do {                              \
+        dtv_registers[reg_y_idx] = c; \
+    } while (0);
+#endif
+
 #define reg_y_read dtv_registers[reg_y_idx]
 #endif
     uint8_t reg_p = 0;
@@ -572,13 +617,14 @@ void maincpu_mainloop(void)
     unsigned int reg_pc;
 #endif
 
+#if USE_MMU_TRANSLATE
     /*
      * Enable maincpu_resync_limits functionality .. in the old code
      * this is where the local stack var had its address copied to
      * the global.
      */
     bank_base_ready = true;
-
+#endif
     machine_trigger_reset(MACHINE_RESET_MODE_RESET_CPU);
 
     while (1) {
@@ -636,6 +682,8 @@ void maincpu_mainloop(void)
 #include "6510core.c"
 
         maincpu_int_status->num_dma_per_opcode = 0;
+
+        drive_cycle_hook();
 
         if (maincpu_clk_limit && (maincpu_clk > maincpu_clk_limit)) {
             log_error(LOG_DEFAULT, "cycle limit reached.");
@@ -758,6 +806,44 @@ unsigned int maincpu_get_sp(void) {
 }
 
 /* ------------------------------------------------------------------------- */
+
+/* MAINCPU 1.3 snapshot module format:
+
+   type  | name                 | description
+   ------------------------------------------
+   CLOCK | main clock           |
+   UBYTE | a                    |
+   UBYTE | x                    |
+   UBYTE | y                    |
+   UBYTE | sp                   |
+   WORD  | pc                   |
+   UBYTE | status               |
+
+   BYTE  | r3                   |
+   BYTE  | r4                   |
+   BYTE  | r5                   |
+   BYTE  | r6                   |
+   BYTE  | r7                   |
+   BYTE  | r8                   |
+   BYTE  | r9                   |
+   BYTE  | r10                  |
+   BYTE  | r11                  |
+   BYTE  | r12                  |
+   BYTE  | r13                  |
+   BYTE  | r14                  |
+   BYTE  | r15                  |
+   BYTE  | ACM                  |
+   BYTE  | YXM                  |
+   4*BYTE| burst_cache          |
+   WORD  | burst_addr           |
+   DWORD | dtvclockneg          |
+
+   DWORD | last_opcode_info     |
+   DWORD | ane_log_level        |
+   DWORD | lxa_log_level        |
+
+   FIXME: DTV version should get different module name
+*/
 
 static char snap_module_name[] = "MAINCPU";
 #define SNAP_MAJOR 1

@@ -37,11 +37,13 @@
 
 #include "usbsid.h"
 #include "log.h"
+#include "resources.h"
+#include "sid.h"
 #include "sid-snapshot.h"
 #include "types.h"
 
 
-#define DEBUG_USBSID
+/* #define DEBUG_USBSID */
 /* define to trace usbsid stuff without having a usbsid */
 /* #define DEBUG_USBSID_DUMMY */
 
@@ -54,7 +56,7 @@
 #if defined(DEBUG_USBSID_DUMMY)
 
 #define usbsid_drv_available() 1
-#define usbsid_drv_reset(bool us_reset) log_printf("[USBSID] usbsid_drv_reset")
+#define usbsid_drv_reset(us_reset) log_printf("[USBSID] usbsid_drv_reset")
 #define usbsid_drv_open() (log_printf("[USBSID] usbsid_drv_open"), 0)
 #define usbsid_drv_close() log_printf("[USBSID] usbsid_drv_close")
 #define usbsid_drv_read(addr, chipno)  (log_printf("[USBSID] usbsid_drv_read addr:%02x chip:%d", addr, chipno), 1)
@@ -66,6 +68,7 @@
 #endif
 
 static int usbsid_is_open = -1;
+static int usbsid_open_tried = 0;  /* usbsid_drv_open() called at least once */
 
 /* Buffer containing current register state of SIDs */
 static uint8_t sidbuf[0x20 * US_MAXSID];
@@ -73,8 +76,14 @@ static uint8_t sidbuf[0x20 * US_MAXSID];
 int usbsid_open(void)
 {
     DBG(("usbsid_open"));
+    if (!usbsid_is_open && usbsid_drv_reopen_needed()) {
+        /* SidUSBSIDBoards changed while open with another SID engine */
+        usbsid_close();
+    }
     if (usbsid_is_open) {
+        usbsid_open_tried = 1;
         usbsid_is_open = usbsid_drv_open();
+        DBG(("usbsid_is_open:%d", usbsid_is_open));
         if(usbsid_is_open >= 0) {
             memset(sidbuf, 0, sizeof(sidbuf));
         }
@@ -89,6 +98,7 @@ int usbsid_open(void)
 
 int usbsid_close(void)
 {
+    DBG(("usbsid_close"));
     if (!usbsid_is_open) {
         usbsid_drv_close();
         usbsid_is_open = -1;
@@ -98,6 +108,7 @@ int usbsid_close(void)
 
 void usbsid_reset(bool us_reset)
 {
+    DBG(("usbsid_reset"));
     if (!usbsid_is_open) {
         usbsid_drv_reset(us_reset);
     }
@@ -179,6 +190,39 @@ void usbsid_set_diffsize(int val)
     }
 }
 
+/* Attached boards, 0 if none */
+int usbsid_board_count(void)
+{
+    return usbsid_drv_board_count();
+}
+
+/* 0 ok, -1 bad idx; numsids = SID count if board is open, else -1 */
+int usbsid_board_info(int idx, char *serial, size_t len, int *numsids)
+{
+    return usbsid_drv_board_info(idx, serial, len, numsids);
+}
+
+/* Apply SidUSBSIDBoards: close + open again when USBSID is SID engine
+ * and list differs from last open attempt */
+void usbsid_reopen(void)
+{
+    int engine = -1;
+
+    /* Before any open (e.g. resource registration) first open reads list */
+    if (!usbsid_open_tried) {
+        return;
+    }
+    if (resources_get_int("SidEngine", &engine) < 0 || engine != SID_ENGINE_USBSID) {
+        return;
+    }
+    if (!usbsid_drv_reopen_needed()) {
+        return;
+    }
+    DBG(("usbsid_reopen"));
+    usbsid_close();  /* No-op when not open */
+    usbsid_open();
+}
+
 
 /* ---------------------------------------------------------------------*/
 
@@ -206,9 +250,33 @@ void usbsid_state_write(int chipno, struct sid_us_snapshot_state_s *sid_state)
     }
 }
 #else
+
+#include "usbsid.h"
+
 int usbsid_available(void)
 {
     return 0;
+}
+
+int usbsid_board_count(void)
+{
+    return 0;
+}
+
+int usbsid_board_info(int idx, char *serial, size_t len, int *numsids)
+{
+    (void)idx;
+    if (serial != NULL && len > 0) {
+        serial[0] = '\0';
+    }
+    if (numsids != NULL) {
+        *numsids = -1;
+    }
+    return -1;
+}
+
+void usbsid_reopen(void)
+{
 }
 
 #endif /* HAVE_USBSID */

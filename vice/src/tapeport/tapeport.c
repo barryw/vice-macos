@@ -31,6 +31,7 @@
 #include <ctype.h>
 
 #include "cmdline.h"
+#include "cascom.h"
 #include "cp-clockf83.h"
 #include "datasette.h"
 #include "dtl-basic-dongle.h"
@@ -48,6 +49,7 @@
 #include "uiapi.h"
 #include "util.h"
 #include "wordcraft-dongle.h"
+#include "petspeed-dongle.h"
 
 /* flag indicating if the tapeport exists on the current emulated model */
 static int tapeport_active = 1;
@@ -354,9 +356,12 @@ static int tapeport_device_resources_init(int amount)
         return -1;
     }
 
-    /* The WordCraft dongle is only for PETs */
+    /* The WordCraft and PetSpeed dongles are only for PETs */
     if (machine_class == VICE_MACHINE_PET) {
         if (wordcraft_dongle_resources_init(amount) < 0) {
+            return -1;
+        }
+        if (petspeed_dongle_resources_init(amount) < 0) {
             return -1;
         }
     }
@@ -370,6 +375,10 @@ static int tapeport_device_resources_init(int amount)
 #endif
 
         if (tapecart_resources_init(amount) < 0) {
+            return -1;
+        }
+
+        if (cascom_resources_init(amount) < 0) {
             return -1;
         }
     }
@@ -443,6 +452,12 @@ static const struct tapeport_opt_s id_match[] = {
     { "dtldongle",      TAPEPORT_DEVICE_DTL_BASIC_DONGLE },
     { "dtlbasic",       TAPEPORT_DEVICE_DTL_BASIC_DONGLE },
     { "dtlbasicdongle", TAPEPORT_DEVICE_DTL_BASIC_DONGLE },
+    { "wordcraft",      TAPEPORT_DEVICE_WORDCRAFT_DONGLE },
+    { "wordcraftdongle",TAPEPORT_DEVICE_WORDCRAFT_DONGLE },
+    { "petspeed",       TAPEPORT_DEVICE_PETSPEED_DONGLE },
+    { "petspeeddongle", TAPEPORT_DEVICE_PETSPEED_DONGLE },
+    { "cascom",         TAPEPORT_DEVICE_CASCOM },
+    { "modem",          TAPEPORT_DEVICE_CASCOM },
     { NULL, -1 }
 };
 
@@ -539,6 +554,10 @@ static int tapeport_devices_cmdline_options_init(void)
     /* Only use tapecart device on c64/c128 */
     if (machine_class == VICE_MACHINE_C64 || machine_class == VICE_MACHINE_C128 || machine_class == VICE_MACHINE_C64SC) {
         if (tapecart_cmdline_options_init() < 0) {
+            return -1;
+        }
+
+        if (cascom_cmdline_options_init() < 0) {
             return -1;
         }
     }

@@ -122,7 +122,7 @@ void blackbox8_config_init(void)
 void blackbox8_config_setup(uint8_t *rawcart)
 {
     int i;
-    for (i = 0; i <= bb8_rom_banks; i++) {
+    for (i = 0; i < bb8_rom_banks; i++) {
         memcpy(&roml_banks[0x2000 * i], &rawcart[0x0000 + (0x4000 * i)], 0x2000);
         memcpy(&romh_banks[0x2000 * i], &rawcart[0x2000 + (0x4000 * i)], 0x2000);
     }
@@ -165,23 +165,29 @@ int blackbox8_crt_attach(FILE *fd, uint8_t *rawcart)
 {
     crt_chip_header_t chip;
     int i, banks = 0;
+    unsigned int bank_mask = 0;
 
+    /* also look at a fifth CHIP, so that images with too many are rejected */
     for (i = 0; i <= 4; i++) {
         if (crt_read_chip_header(&chip, fd)) {
             break;
         }
 
-        if (chip.bank > 4 || chip.size != 0x4000) {
-            break;
+        /* 16KiB banks 0..3, each one at most once */
+        if (chip.bank > 3 || chip.size != 0x4000
+            || (bank_mask & (1U << chip.bank))) {
+            return -1;
         }
 
         if (crt_read_chip(rawcart, chip.bank << 14, &chip, fd)) {
-            break;
+            return -1;
         }
+        bank_mask |= 1U << chip.bank;
         ++banks;
     }
 
-    if ((banks != 2) && (banks != 4)) {
+    /* 2 or 4 banks, numbered 0..banks-1 */
+    if (((banks != 2) && (banks != 4)) || (bank_mask != ((1U << banks) - 1))) {
         return -1;
     }
     bb8_rom_banks = banks;

@@ -78,39 +78,87 @@ static int drive_snapshot_read_gcrimage_module(snapshot_t *s, unsigned int dnr);
 static int drive_snapshot_read_p64image_module(snapshot_t *s, unsigned int dnr);
 
 /*
-This is the format of the DRIVE snapshot module.
+    DRIVE 2.0 snapshot module format:
 
-Name                 Type   Size   Description
+   Type       | Name                        | Description
+   ------------------------------------------------------
+   BYTE       | has_tde[unit]               |
+   BYTE       | has_drives[unit]            |
+   DWORD      | sync_factor                 |
+   CLOCK      | attach_clk                  |
+   BYTE       | byte_ready_level            |
+   BYTE       | unit->clock_frequency       |
+   WORD       | current_half_track + (side * DRIVE_HALFTRACKS_1571)) |
+   CLOCK      | detach_clk                  |
+   BYTE       | extend_image_policy         |
+   DWORD      | GCR_head_offset             |
+   BYTE       | GCR_read                    |
+   BYTE       | GCR_write_value             |
+   BYTE       | unit->idling_method         |
+   BYTE       | unit->parallel_cable        |
+   BYTE       | read_only                   |
+   DWORD      | rotation_table_ptr[unr]     |
+   DWORD      | unit->type                  |
+   DWORD      | snap_accum                  |
+   CLOCK      | snap_rotation_last_clk      |
+   DWORD      | snap_bit_counter            |
+   DWORD      | snap_zero_count             |
+   WORD       | snap_last_read_data         |
+   BYTE       | snap_last_write_data        |
+   DWORD      | snap_seed                   |
+   DWORD      | snap_speed_zone             |
+   DWORD      | snap_ue7_dcba               |
+   DWORD      | snap_ue7_counter            |
+   DWORD      | snap_uf4_counter            |
+   DWORD      | snap_fr_randcount           |
+   DWORD      | snap_filter_counter         |
+   DWORD      | snap_filter_state           |
+   DWORD      | snap_filter_last_state      |
+   DWORD      | snap_write_flux             |
+   DWORD      | snap_PulseHeadPosition      |
+   DWORD      | snap_xorShift32             |
+   DWORD      | snap_so_delay               |
+   DWORD      | snap_cycle_index            |
+   CLOCK      | snap_ref_advance            |
+   DWORD      | snap_req_ref_cycles         |
+   CLOCK      | attach_detach_clk           |
+   BYTE       | byte_ready_edge             |
+   BYTE       | byte_ready_active           |
+   DOUBLE     | wobble_sin_count            | 2.1+: phase of the speed wobble
+*/
 
-SyncFactor           DWORD  1      sync factor main cpu <-> drive cpu
 
-Accum                DWORD  2
-AttachClk            CLOCK  2      write protect handling on attach
-BitsMoved            DWORD  2      number of bits moved since last access
-ByteReady            BYTE   2      flag: Byte ready
-ClockFrequency       BYTE   2      current clock frequency
-CurrentHalfTrack     WORD   2      current half track of the r/w head
-DetachClk            CLOCK  2      write protect handling on detach
-DiskID1              BYTE   2      disk ID1
-DiskID2              BYTE   2      disk ID2
-ExtendImagePolicy    BYTE   2      Is extending the disk image allowed
-FinishByte           BYTE   2      flag: Mode changed, finish byte
-GCRHeadOffset        DWORD  2      offset from the begin of the track
-GCRRead              BYTE   2      next value to read from disk
-GCRWriteValue        BYTE   2      next value to write to disk
-IdlingMethod         BYTE   2      What idle methode do we use
-LastMode             BYTE   2      flag: Was the last mode read or write
-ParallelCableEnabled BYTE   2      flag: Is the parallel cable enabed
-ReadOnly             BYTE   2      flag: This disk is read only
-RotationLastClk      CLOCK  2
-RotationTablePtr     DWORD  2      pointer to the rotation table
-                                   (offset to the rotation table is saved)
-Type                 DWORD  2      drive type
+/*
+   NOTE: some older version apparently looked like this
 
+   Type       | Name                 | Description
+   -----------------------------------------------
+       DWORD  | SyncFactor           | sync factor main cpu <-> drive cpu
+   2 * DWORD  | Accum                |
+   2 * CLOCK  | AttachClk            | write protect handling on attach
+   2 * DWORD  | BitsMoved            | number of bits moved since last access
+   2 * BYTE   | ByteReady            | flag: Byte ready
+   2 * BYTE   | ClockFrequency       | current clock frequency
+   2 * WORD   | CurrentHalfTrack     | current half track of the r/w head
+   2 * CLOCK  | DetachClk            | write protect handling on detach
+   2 * BYTE   | DiskID1              | disk ID1
+   2 * BYTE   | DiskID2              | disk ID2
+   2 * BYTE   | ExtendImagePolicy    | Is extending the disk image allowed
+   2 * BYTE   | FinishByte           | flag: Mode changed, finish byte
+   2 * DWORD  | GCRHeadOffset        | offset from the begin of the track
+   2 * BYTE   | GCRRead              | next value to read from disk
+   2 * BYTE   | GCRWriteValue        | next value to write to disk
+   2 * BYTE   | IdlingMethod         | What idle methode do we use
+   2 * BYTE   | LastMode             | flag: Was the last mode read or write
+   2 * BYTE   | ParallelCableEnabled | flag: Is the parallel cable enabed
+   2 * BYTE   | ReadOnly             | flag: This disk is read only
+   2 * CLOCK  | RotationLastClk      |
+   2 * DWORD  | RotationTablePtr     | pointer to the rotation table (offset to the rotation table is saved)
+   2 * DWORD  | Type                 | drive type
 */
 
 #define DRIVE_SNAP_MAJOR 2
-#define DRIVE_SNAP_MINOR 0
+#define DRIVE_SNAP_MINOR 1
 
 int drive_snapshot_write_module(snapshot_t *s, int save_disks, int save_roms)
 {
@@ -216,6 +264,7 @@ int drive_snapshot_write_module(snapshot_t *s, int save_disks, int save_roms)
                     || SMW_CLOCK(m, drive->attach_detach_clk) < 0
                     || SMW_B(m, (uint8_t)(drive->byte_ready_edge)) < 0
                     || SMW_B(m, (uint8_t)(drive->byte_ready_active)) < 0
+                    || snapshot_module_write_double(m, (double)drive->wobble_sin_count) < 0
                     ) {
                     if (m != NULL) {
                         snapshot_module_close(m);
@@ -314,14 +363,15 @@ int drive_snapshot_read_module(snapshot_t *s)
     char snap_module_name[8];
     uint32_t rotation_table_ptr[NUM_DISK_UNITS];
     int has_tde[NUM_DISK_UNITS];
-    CLOCK attach_clk[NUM_DISK_UNITS];
-    CLOCK detach_clk[NUM_DISK_UNITS];
-    CLOCK attach_detach_clk[NUM_DISK_UNITS];
+    CLOCK attach_clk[NUM_DISK_UNITS][NUM_DRIVES];
+    CLOCK detach_clk[NUM_DISK_UNITS][NUM_DRIVES];
+    CLOCK attach_detach_clk[NUM_DISK_UNITS][NUM_DRIVES];
     int sync_factor;
     drive_t *drive;
     diskunit_context_t *unit;
-    int half_track[NUM_DISK_UNITS];
+    int half_track[NUM_DISK_UNITS][NUM_DRIVES];
     int has_drives[NUM_DISK_UNITS];
+    unsigned int head_offset[NUM_DISK_UNITS][NUM_DRIVES];
 
     drive_gcr_data_writeback_all();
 
@@ -347,7 +397,7 @@ int drive_snapshot_read_module(snapshot_t *s)
         }
 
         /* reject snapshot modules older than what we can handle (the snapshot is too old) */
-        if (snapshot_version_is_smaller(major_version, minor_version, DRIVE_SNAP_MAJOR, DRIVE_SNAP_MINOR)) {
+        if (snapshot_version_is_smaller(major_version, minor_version, DRIVE_SNAP_MAJOR, 0)) {
             snapshot_set_error(SNAPSHOT_MODULE_INCOMPATIBLE);
             snapshot_module_close(m);
             return -1;
@@ -357,6 +407,14 @@ int drive_snapshot_read_module(snapshot_t *s)
             || SMR_B_INT(m, &has_tde[unr]) < 0
             || SMR_B_INT(m, &has_drives[unr]) < 0
             ) {
+            snapshot_module_close(m);
+            return -1;
+        }
+        if (has_drives[unr] < 1 || has_drives[unr] > NUM_DRIVES) {
+            snapshot_module_close(m);
+            return -1;
+        }
+        if (has_drives[unr] < 1 || has_drives[unr] > NUM_DRIVES) {
             snapshot_module_close(m);
             return -1;
         }
@@ -379,11 +437,11 @@ int drive_snapshot_read_module(snapshot_t *s)
                 DBG(("unit %i drive %d (%p)\n", unr + 8, dnr, (void *)drive));
 
                 if (0
-                    || SMR_CLOCK(m, &(attach_clk[unr])) < 0
+                    || SMR_CLOCK(m, &(attach_clk[unr][dnr])) < 0
                     || SMR_B_INT(m, (int *)&(drive->byte_ready_level)) < 0
                     || SMR_B_INT(m, &(unit->clock_frequency)) < 0
-                    || SMR_W_INT(m, &half_track[unr]) < 0
-                    || SMR_CLOCK(m, &(detach_clk[unr])) < 0
+                    || SMR_W_INT(m, &half_track[unr][dnr]) < 0
+                    || SMR_CLOCK(m, &(detach_clk[unr][dnr])) < 0
                     || SMR_B_INT(m, &(drive->extend_image_policy)) < 0
                     || SMR_DW_UINT(m, &(drive->GCR_head_offset)) < 0
                     || SMR_B(m, &(drive->GCR_read)) < 0
@@ -416,13 +474,27 @@ int drive_snapshot_read_module(snapshot_t *s)
                     || SMR_DW(m, &(drive->snap_cycle_index)) < 0
                     || SMR_CLOCK(m, &(drive->snap_ref_advance)) < 0
                     || SMR_DW(m, &(drive->snap_req_ref_cycles)) < 0
-                    || SMR_CLOCK(m, &(attach_detach_clk[unr])) < 0
+                    || SMR_CLOCK(m, &(attach_detach_clk[unr][dnr])) < 0
                     || SMR_B_INT(m, (int *)&(drive->byte_ready_edge)) < 0
                     || SMR_B_INT(m, (int *)&(drive->byte_ready_active)) < 0
                     ) {
                     snapshot_module_close(m);
                     return -1;
                 }
+
+                /* snapshots older than 2.1 keep the current phase */
+                if (!snapshot_version_is_smaller(major_version, minor_version, 2, 1)) {
+                    double wobble;
+
+                    if (snapshot_module_read_double(m, &wobble) < 0
+                        || !(wobble >= 0.0 && wobble <= 7.0)) {
+                        snapshot_module_close(m);
+                        return -1;
+                    }
+                    drive->wobble_sin_count = (float)wobble;
+                }
+                /* drive_set_half_track() below rescales the offset */
+                head_offset[unr][dnr] = drive->GCR_head_offset;
             }
         }
         snapshot_module_close(m);
@@ -538,36 +610,55 @@ int drive_snapshot_read_module(snapshot_t *s)
     }
 
     for (unr = 0; unr < NUM_DISK_UNITS; unr++) {
-        /* FIXME: what about the second drive of a unit? */
         unit = diskunit_context[unr];
-        drive = unit->drives[0];
 
         if (unit->type != DRIVE_TYPE_NONE) {
+            /* drive_enable() resyncs stop_clk to the drive clock, keep the
+               one read from the snapshot */
+            CLOCK stop_clk = unit->cpu->stop_clk;
+
             DBG(("enable drive %d\n", 8 + unr));
             drive_enable(diskunit_context[unr]);
-            drive->attach_clk = attach_clk[unr];
-            drive->detach_clk = detach_clk[unr];
-            drive->attach_detach_clk = attach_detach_clk[unr];
+            /* the clocks are only in the snapshot with true drive emulation */
+            if (has_tde[unr]) {
+                unit->cpu->stop_clk = stop_clk;
+                for (dnr = 0; dnr < has_drives[unr]; dnr++) {
+                    drive = unit->drives[dnr];
+                    drive->attach_clk = attach_clk[unr][dnr];
+                    drive->detach_clk = detach_clk[unr][dnr];
+                    drive->attach_detach_clk = attach_detach_clk[unr][dnr];
+                }
+            }
         }
     }
 
     for (unr = 0; unr < NUM_DISK_UNITS; unr++) {
-        int side = 0;
         unit = diskunit_context[unr];
-        drive = unit->drives[0];
         /* FIXME: what about the current track in a virtual drive? */
         if (has_tde[unr]) {
-            if (unit->type == DRIVE_TYPE_1570
-                || unit->type == DRIVE_TYPE_1571
-                || unit->type == DRIVE_TYPE_1571CR) {
-                if (half_track[unr] > (DRIVE_HALFTRACKS_1571 + 1)) {
-                    side = 1;
-                    half_track[unr] -= DRIVE_HALFTRACKS_1571;
+            for (dnr = 0; dnr < has_drives[unr]; dnr++) {
+                int side = 0;
+                int ht = half_track[unr][dnr];
+
+                drive = unit->drives[dnr];
+                if (unit->type == DRIVE_TYPE_1570
+                    || unit->type == DRIVE_TYPE_1571
+                    || unit->type == DRIVE_TYPE_1571CR) {
+                    if (ht > (DRIVE_HALFTRACKS_1571 + 1)) {
+                        side = 1;
+                        ht -= DRIVE_HALFTRACKS_1571;
+                    }
                 }
+                DBG(("set half track for drive %d:%d\n", 8 + unr, dnr));
+                drive_set_half_track(ht, side, drive);
+                /* the stored head position belongs to the stored track already,
+                   it is a bit offset into the current track */
+                if (drive->GCR_current_track_size != 0
+                    && head_offset[unr][dnr] >= (drive->GCR_current_track_size << 3)) {
+                    return -1;
+                }
+                drive->GCR_head_offset = head_offset[unr][dnr];
             }
-            DBG(("set half track for drive %d\n", 8 + unr));
-            /* FIXME: what about the second drive of a unit? */
-            drive_set_half_track(half_track[unr], side, drive);
             resources_set_int("MachineVideoStandard", sync_factor);
         }
     }
@@ -765,7 +856,6 @@ static int drive_snapshot_read_image_module(snapshot_t *s, unsigned int dnr)
     }
 
     fclose(fp);
-    lib_free(filename);
 
     if (file_system_attach_disk(dnr + 8, 0, filename) < 0) {
         log_error(drive_snapshot_log, "Invalid Disk Image");
@@ -779,6 +869,7 @@ static int drive_snapshot_read_image_module(snapshot_t *s, unsigned int dnr)
                                dnr + 8);
     zfile_close_action(filename, ZFILE_REQUEST, request_str);
     lib_free(request_str);
+    lib_free(filename);
 
     /* we use the return code to step through the tracks. So we do not
        need any geometry info. */

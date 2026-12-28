@@ -39,6 +39,7 @@ typedef store_func_t *store_func_ptr_t;
 
 extern read_func_ptr_t *_mem_read_tab_ptr;
 extern store_func_ptr_t *_mem_write_tab_ptr;
+extern read_func_ptr_t *_mem_read_tab_ptr_opcode;   /* opcode fetches (used for traps) */
 extern read_func_ptr_t *_mem_read_tab_ptr_dummy;
 extern store_func_ptr_t *_mem_write_tab_ptr_dummy;
 
@@ -57,7 +58,9 @@ void mem_get_basic_text(uint16_t *start, uint16_t *end);
 void mem_set_basic_text(uint16_t start, uint16_t end);
 void mem_toggle_watchpoints(int flag, void *context);
 int mem_rom_trap_allowed(uint16_t addr);
+#if USE_MMU_TRANSLATE
 void mem_mmu_translate(unsigned int addr, uint8_t **base, int *start, int *limit);
+#endif
 void mem_color_ram_to_snapshot(uint8_t *color_ram);
 void mem_color_ram_from_snapshot(uint8_t *color_ram);
 

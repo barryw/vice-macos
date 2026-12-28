@@ -139,7 +139,12 @@ done
 if test x"$CROSS" != "xtrue"; then
   # Assume MSYS2 on Windows here.
   dlls=`ntldd -R $BINDIST_DIR/x64sc.exe|gawk '/\\\\bin\\\\/{print $3;}'|cygpath -f -`
+#  echo "found dlls:"$dlls
   test -n "$dlls"&&cp $dlls $BINDIST_DIR
+
+  # SDL2 is really a compatibility layer that needs SDL3
+  echo cp $MINGW_PREFIX/bin/SDL3.dll $BINDIST_DIR
+  cp $MINGW_PREFIX/bin/SDL3.dll $BINDIST_DIR
 
   # drop unzip.exe and its dependencies in the bin/ =)
   if test x"$UNZIPBIN" != "xno"; then
@@ -188,6 +193,8 @@ rm -f `find $BINDIST_DIR -name 'Makefile*'`
 rm -f `find $BINDIST_DIR -name 'gtk3*'`
 mkdir $BINDIST_DIR/hotkeys
 cp -a $TOPSRCDIR/data/hotkeys/*.vhk $BINDIST_DIR/hotkeys
+mkdir $BINDIST_DIR/joymaps
+cp -a $TOPSRCDIR/data/joymaps/*.vjm $BINDIST_DIR/joymaps
 
 # Icon files for SDL1
 if test x"$SDLVERSION" = "x1"; then
